@@ -1,0 +1,253 @@
+"""
+briefing_runner.py
+------------------
+Sends two daily briefings to Telegram:
+
+  1. 🇮🇳 Indian Stocks — End of Day at 6:00 PM IST
+  2. 🌍 Global Stocks — Morning at 7:30 AM IST
+"""
+
+import re
+import asyncio
+import pandas as pd
+from datetime import datetime
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from app.fetchers.bse_filings import fetch_bse_filings
+from app.fetchers.corporate_actions import fetch_corporate_actions, fetch_bse_financial_results
+from app.fetchers.rss_news import fetch_rss_news
+from app.fetchers.google_news import fetch_google_news
+from app.filters.duplicate_detector import is_duplicate
+from app.filters.materiality_filter import is_high_signal
+from app.ai.news_analyzer import analyze_news
+from app.telegram.bot_sender import send_message
+
+
+# ─────────────────────────────────────────────
+#  LOAD WATCHLISTS
+# ─────────────────────────────────────────────
+
+indian_df = pd.read_csv("indian_watchlist.csv")
+global_df = pd.read_csv("global_watchlist.csv")
+
+INDIAN_WATCHLIST = indian_df.to_dict("records")
+GLOBAL_WATCHLIST = [row["name"] for _, row in global_df.iterrows()]
+
+
+# ─────────────────────────────────────────────
+#  HELPER: escape HTML for Telegram
+# ─────────────────────────────────────────────
+
+def escape_html(text: str) -> str:
+    text = text.replace("&", "&amp;")
+    text = text.replace("<", "&lt;")
+    text = text.replace(">", "&gt;")
+    return text
+
+
+# ─────────────────────────────────────────────
+#  🇮🇳 INDIAN END-OF-DAY BRIEFING — 6:00 PM IST
+# ─────────────────────────────────────────────
+
+async def send_indian_eod_briefing():
+    print("\n📊 Generating Indian EOD Briefing...")
+
+    watchlist_bse_codes = [str(s["BSE Code"]).strip() for s in INDIAN_WATCHLIST]
+
+    filings   = fetch_bse_filings(watchlist_bse_codes=watchlist_bse_codes, pages=5)
+    corp_acts = fetch_corporate_actions(watchlist_bse_codes=watchlist_bse_codes)
+    results   = fetch_bse_financial_results(watchlist_bse_codes=watchlist_bse_codes)
+    rss_items = fetch_rss_news()
+
+    stock_updates = {}
+
+    for stock in INDIAN_WATCHLIST:
+        name     = stock["name"]
+        bse_code = str(stock["BSE Code"]).strip()
+        _raw_sym = stock.get("symbol", "")
+        symbol   = "" if pd.isna(_raw_sym) else str(_raw_sym).strip().upper()
+        updates  = []
+
+        for f in filings:
+            if str(f.get("bse_code","")).strip() == bse_code:
+                if is_high_signal(f["title"]):
+                    updates.append(("📋", f["title"], f.get("link","")))
+
+        for a in corp_acts:
+            if str(a.get("bse_code","")).strip() == bse_code:
+                updates.append(("🎯", a["title"], a.get("link","")))
+
+        for r in results:
+            if str(r.get("bse_code","")).strip() == bse_code:
+                updates.append(("📈", r["title"], r.get("link","")))
+
+        for rss in rss_items:
+            t = rss["title"].upper()
+            symbol_match = bool(
+                symbol
+                and len(symbol) >= 5
+                and re.search(r'\b' + re.escape(symbol) + r'\b', t)
+            )
+            name_match = name.upper() in t
+            if symbol_match or name_match:
+                if is_high_signal(rss["title"]):
+                    updates.append(("📰", rss["title"], rss.get("link","")))
+
+        if updates:
+            stock_updates[name] = updates
+
+    today = datetime.now().strftime("%d %b %Y")
+
+    if not stock_updates:
+        message = (
+            f"🇮🇳 <b>Indian Stocks — End of Day Briefing</b>\n"
+            f"📅 {today}\n\n"
+            f"No significant updates today for your watchlist."
+        )
+    else:
+        lines = [
+            f"🇮🇳 <b>Indian Stocks — End of Day Briefing</b>",
+            f"📅 {today}",
+            f"📊 {len(stock_updates)} stocks with updates\n",
+        ]
+
+        for stock_name, updates in stock_updates.items():
+            lines.append(f"\n<b>{escape_html(stock_name)}</b>")
+            for emoji, title, link in updates[:3]:
+                clean = escape_html(title[:100])
+                if link:
+                    lines.append(f"  {emoji} <a href='{link}'>{clean}</a>")
+                else:
+                    lines.append(f"  {emoji} {clean}")
+
+        lines.append(f"\n{'─'*30}")
+        lines.append("⏰ Next briefing: Tomorrow 6:00 PM IST")
+        message = "\n".join(lines)
+
+    await _send_long_message(message)
+    print("✅ Indian EOD Briefing sent!")
+
+
+# ─────────────────────────────────────────────
+#  🌍 GLOBAL MORNING BRIEFING — 7:30 AM IST
+# ─────────────────────────────────────────────
+
+async def send_global_morning_briefing():
+    print("\n🌍 Generating Global Morning Briefing...")
+
+    today        = datetime.now().strftime("%d %b %Y")
+    stock_updates = {}
+
+    for stock in GLOBAL_WATCHLIST:
+        try:
+            articles = fetch_google_news(stock)
+        except Exception as e:
+            print(f"  Error {stock}: {e}")
+            continue
+
+        updates = []
+        for article in articles[:5]:
+            title = article["title"]
+            link  = article.get("link", "")
+            if is_high_signal(title) and not is_duplicate(title):
+                updates.append((title, link))
+
+        if updates:
+            stock_updates[stock] = updates
+
+    if not stock_updates:
+        message = (
+            f"🌍 <b>Global Stocks — Morning Briefing</b>\n"
+            f"📅 {today}\n\n"
+            f"No significant overnight news for your watchlist."
+        )
+    else:
+        lines = [
+            f"🌍 <b>Global Stocks — Morning Briefing</b>",
+            f"📅 {today}",
+            f"📊 {len(stock_updates)} stocks with overnight news\n",
+        ]
+
+        for stock_name, updates in stock_updates.items():
+            lines.append(f"\n<b>{escape_html(stock_name)}</b>")
+            for title, link in updates[:2]:
+                clean = escape_html(title[:100])
+                if link:
+                    lines.append(f"  📰 <a href='{link}'>{clean}</a>")
+                else:
+                    lines.append(f"  📰 {clean}")
+
+        lines.append(f"\n{'─'*30}")
+        lines.append("⏰ Next briefing: Tomorrow 7:30 AM IST")
+        message = "\n".join(lines)
+
+    await _send_long_message(message)
+    print("✅ Global Morning Briefing sent!")
+
+
+# ─────────────────────────────────────────────
+#  HELPER: split message if over 4000 chars
+# ─────────────────────────────────────────────
+
+async def _send_long_message(text: str):
+    MAX = 4000
+    if len(text) <= MAX:
+        await send_message(text)
+        return
+
+    lines  = text.split("\n")
+    chunk  = ""
+    part   = 1
+
+    for line in lines:
+        if len(chunk) + len(line) + 1 > MAX:
+            await send_message(chunk)
+            await asyncio.sleep(1)
+            chunk = f"(continued {part})\n" + line + "\n"
+            part += 1
+        else:
+            chunk += line + "\n"
+
+    if chunk.strip():
+        await send_message(chunk)
+
+
+# ─────────────────────────────────────────────
+#  TEST — send both briefings immediately
+#  Run: python3 -c "
+#    import asyncio
+#    from app.scheduler.briefing_runner import send_indian_eod_briefing, send_global_morning_briefing
+#    asyncio.run(send_indian_eod_briefing())
+#    asyncio.run(send_global_morning_briefing())
+#  "
+# ─────────────────────────────────────────────
+
+# ─────────────────────────────────────────────
+#  SCHEDULER
+# ─────────────────────────────────────────────
+
+def start_briefing_scheduler():
+    scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
+
+    # 🇮🇳 Indian EOD — weekdays 6:00 PM IST
+    scheduler.add_job(
+        lambda: asyncio.run(send_indian_eod_briefing()),
+        "cron",
+        day_of_week="mon-fri",
+        hour=18,
+        minute=0,
+    )
+
+    # 🌍 Global Morning — weekdays 7:30 AM IST
+    scheduler.add_job(
+        lambda: asyncio.run(send_global_morning_briefing()),
+        "cron",
+        day_of_week="mon-fri",
+        hour=7,
+        minute=30,
+    )
+
+    scheduler.start()
+    print("✅ Briefing scheduler started")
+    print("   🇮🇳 Indian EOD briefing    → weekdays 6:00 PM IST")
+    print("   🌍 Global morning briefing → weekdays 7:30 AM IST")

@@ -1,0 +1,10 @@
+# Secrets — NEVER commit
+.env
+
+# Runtime state / caches
+data/
+logs/
+__pycache__/
+*.pyc
+.DS_Store
+_staging_/

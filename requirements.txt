@@ -1,0 +1,9 @@
+
+openai
+python-telegram-bot
+apscheduler
+aiohttp
+rapidfuzz
+feedparser
+python-dotenv
+pandas

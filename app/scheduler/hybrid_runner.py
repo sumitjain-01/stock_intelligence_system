@@ -1,0 +1,815 @@
+"""
+hybrid_runner.py
+----------------
+Central pipeline — fetches, filters, analyzes, and sends Telegram alerts.
+
+FIXES in this version:
+  1. fetch_corporate_actions() now passes today's date params → no more 0 rows
+  2. fetch_bse_financial_results() added as a new data source
+  3. BSE code matching prints debug info so you can see why stocks are missed
+  4. analyze_news() called with named params + fetch_article=True
+  5. format_telegram_alert() used for clean Gist + Key Insights format
+"""
+
+import os
+import re
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from apscheduler.schedulers.blocking import BlockingScheduler
+
+from app.fetchers.google_news import fetch_google_news
+from app.fetchers.bse_filings import fetch_bse_filings
+from app.fetchers.corporate_actions import (
+    fetch_corporate_actions,
+    fetch_bse_financial_results,
+    fetch_bse_price,
+    fetch_nse_price,
+    fetch_price_movers,
+)
+from app.fetchers.rss_news import fetch_rss_news
+from app.fetchers.bulk_deals import fetch_bulk_deals, fetch_block_deals, format_deal_alert
+from app.fetchers.insider_trading import fetch_insider_trading, format_insider_alert
+from app.fetchers.sec_filings import fetch_sec_filings
+from app.fetchers.global_movers import fetch_global_movers, fetch_indian_movers
+from app.fetchers.morning_digest import (
+    should_send_morning_digest,
+    mark_morning_digest_sent,
+    format_morning_digest,
+)
+from app.fetchers.fii_dii import (
+    fetch_fii_dii_data,
+    format_fii_dii_message,
+    should_send_fii_dii,
+    mark_fii_dii_sent,
+)
+
+from app.filters.source_filter import is_high_signal
+from app.filters.duplicate_detector import is_duplicate
+from app.filters.freshness_filter import is_fresh
+
+from app.ai.news_analyzer import analyze_news, format_telegram_alert
+from app.ai.news_analyzer import OPENAI_API_KEY, ANTHROPIC_API_KEY
+from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
+
+from app.telegram.bot_sender import send_message
+
+import pandas as pd
+import asyncio
+
+# ── A/B TEST: OpenAI vs Claude ─────────────────────────────────────────────
+# When BOTH API keys are present, every alert is refined by BOTH AIs and posted
+# twice (clearly labelled) to the same channels (Telegram + Discord) so the user
+# can compare quality side-by-side and later keep whichever wins.
+AB_TEST_ENABLED = bool(OPENAI_API_KEY and ANTHROPIC_API_KEY)
+OPENAI_LABEL    = "🤖 <b>OpenAI · GPT-4.1</b>\n"
+CLAUDE_LABEL    = "🟣 <b>Claude · Sonnet 4.6</b>\n"
+
+
+def _esc(t: str) -> str:
+    """Escape HTML special chars for skip-note headlines."""
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+async def _send_ab_alert(*, stock_name, bse_code, price, change_pct,
+                         title, link, pdf_text, source, flag, fetch_article=False) -> bool:
+    """
+    Analyze the SAME news item with OpenAI and Claude INDEPENDENTLY and post each
+    result. Neither AI gatekeeps the other — a true head-to-head A/B test.
+
+      • Both find it relevant  → post both labelled alerts.
+      • They DISAGREE (one relevant, one not) → post the relevant one's alert AND a
+        one-line "<AI> · skipped — judged not relevant" note so the disagreement is visible.
+      • Both find it irrelevant → post nothing (stay silent — avoids noise).
+
+    Returns True if at least one real alert (not a skip-note) was sent.
+    fetch_article: True when there is no pdf_text (e.g. Google News) so each AI
+                   fetches the article body.
+    """
+    def _analyze(provider):
+        try:
+            return analyze_news(
+                company_name=stock_name, news_title=title, link=link,
+                pdf_text=pdf_text, source=source,
+                fetch_article=fetch_article, provider=provider,
+            )
+        except Exception as e:
+            print(f"    {provider} (A/B) Error: {e}")
+            # Treat a hard error as a basic relevant alert so the item isn't lost
+            return {"not_relevant": False, "summary": f"📋 {title}", "error": str(e)}
+
+    def _fmt(summary):
+        return format_telegram_alert(
+            company_name=stock_name, bse_code=bse_code, price=price,
+            change_pct=change_pct, ai_summary=summary, source=source,
+            link=link, flag=flag,
+        )
+
+    # OpenAI (primary provider — always runs)
+    o    = _analyze("openai")
+    o_ok = bool(not o.get("not_relevant") and o.get("summary"))
+
+    # Single-provider mode (no Claude key): keep old behaviour
+    if not AB_TEST_ENABLED:
+        if o_ok:
+            await send_message(_fmt(o["summary"]))
+            return True
+        print(f"    ⏭️  Not relevant to {stock_name}: {title[:55]}")
+        return False
+
+    # A/B mode — Claude runs independently
+    c    = _analyze("anthropic")
+    c_ok = bool(not c.get("not_relevant") and c.get("summary"))
+
+    skip_o = f"🤖 <b>OpenAI · skipped</b> — judged not relevant\n{_esc(title)[:170]}"
+    skip_c = f"🟣 <b>Claude · skipped</b> — judged not relevant\n{_esc(title)[:170]}"
+    sent   = False
+
+    # OpenAI alert, or a skip-note if it disagreed with a relevant Claude
+    if o_ok:
+        await send_message(OPENAI_LABEL + _fmt(o["summary"]))
+        print("    🤖  OpenAI alert sent!")
+        sent = True
+    elif c_ok:
+        await send_message(skip_o)
+        print("    🤖  OpenAI skipped (note sent)")
+
+    # Claude alert, or a skip-note if it disagreed with a relevant OpenAI
+    if c_ok:
+        await send_message(CLAUDE_LABEL + _fmt(c["summary"]))
+        print("    🟣  Claude alert sent!")
+        sent = True
+    elif o_ok:
+        await send_message(skip_c)
+        print("    🟣  Claude skipped (note sent)")
+
+    if not o_ok and not c_ok:
+        print(f"    ⏭️  Both AIs: not relevant — {title[:50]}")
+
+    return sent
+
+
+# ─────────────────────────────────────────────
+#  LOAD WATCHLISTS
+# ─────────────────────────────────────────────
+
+indian_df = pd.read_csv("indian_watchlist.csv")
+global_df = pd.read_csv("global_watchlist.csv")
+
+INDIAN_WATCHLIST = indian_df.to_dict("records")
+
+GLOBAL_WATCHLIST = global_df.to_dict("records")   # full records: symbol, name, exchange
+
+# Name-only list for Google News fetch
+GLOBAL_NAMES = [row["name"] for row in GLOBAL_WATCHLIST]
+
+# symbol → full stock record for SEC lookup
+GLOBAL_SYMBOL_MAP = {
+    str(row.get("symbol", "")).strip().upper(): row
+    for row in GLOBAL_WATCHLIST
+    if str(row.get("symbol", "")).strip().isalpha()
+}
+
+# VIP stocks — get extra coverage (more articles, extra search alias, no filters)
+VIP_STOCKS = {
+    str(row["name"]).strip(): str(row.get("search_alias", "") or "").strip()
+    for row in GLOBAL_WATCHLIST
+    if str(row.get("priority", 0)).strip() in ("1", "1.0", "True", "true")
+    or row.get("priority") == 1
+}
+print(f"  VIP global stocks: {list(VIP_STOCKS.keys())}", flush=True)
+
+
+# ─────────────────────────────────────────────
+#  MAIN PIPELINE
+# ─────────────────────────────────────────────
+
+LAST_ALERT_FILE = "data/last_alert_time.json"
+
+def _get_last_alert_time() -> float:
+    try:
+        with open(LAST_ALERT_FILE) as f:
+            return json.load(f).get("ts", 0)
+    except Exception:
+        return 0
+
+def _save_last_alert_time():
+    os.makedirs("data", exist_ok=True)
+    with open(LAST_ALERT_FILE, "w") as f:
+        json.dump({"ts": time.time()}, f)
+
+
+async def run_pipeline():
+
+    print("🚀 Pipeline started")
+    alerts_sent = 0   # track how many alerts sent this run
+
+    # ── Build watchlist BSE code set ────────────
+    watchlist_bse_codes = [
+        str(s["BSE Code"]).strip() for s in INDIAN_WATCHLIST
+    ]
+
+    # ── DEBUG: print first few to verify format ──
+    print(f"  Watchlist BSE codes sample: {watchlist_bse_codes[:5]}")
+
+    # ── Fetch all data sources ───────────────────
+
+    print("📥 Fetching BSE filings...")
+    bse_filings = fetch_bse_filings()
+
+    print("💰 Fetching corporate actions...")
+    corporate_actions = fetch_corporate_actions(
+        watchlist_bse_codes=watchlist_bse_codes,
+        days_back=7,
+    )
+
+    # ── NEW: fetch financial results ─────────────
+    print("📊 Fetching BSE financial results...")
+    financial_results = fetch_bse_financial_results(
+        watchlist_bse_codes=watchlist_bse_codes,
+    )
+
+    print("📰 Fetching RSS news...")
+    rss_news = fetch_rss_news()
+
+    print(f"\n  BSE Filings       : {len(bse_filings)}")
+    print(f"  Corp Actions      : {len(corporate_actions)}")
+    print(f"  Financial Results : {len(financial_results)}")
+    print(f"  RSS Items         : {len(rss_news)}")
+
+    # ── DEBUG: show what BSE codes came back in filings ──
+    filing_codes = list({str(f.get("bse_code","")).strip() for f in bse_filings})
+    print(f"\n  BSE codes in filings (sample): {filing_codes[:10]}")
+
+
+    # ─────────────────────────────────────────────
+    #  🇮🇳 INDIAN STOCKS
+    # ─────────────────────────────────────────────
+
+    # ─────────────────────────────────────────────
+    #  📊 PRICE MOVERS SCAN (Indian stocks >3%)
+    # ─────────────────────────────────────────────
+
+    print("\n📊 Scanning Indian stock price movers (>3%)...")
+    hot_stocks = {}   # bse_code → mover data; used below to relax filtering + morning digest
+    try:
+        # Use Yahoo (.NS/.BO) — NSE's own API returns 403 to cloud-server IPs
+        hot_stocks = fetch_indian_movers(INDIAN_WATCHLIST, threshold_pct=3.0)
+        if hot_stocks:
+            print(f"  🔥 {len(hot_stocks)} movers found: {[m['symbol'] for m in hot_stocks.values()]}")
+        else:
+            print("  No stocks moving >3% right now")
+    except Exception as e:
+        print(f"  [Movers Error] {e}")
+
+    # ─────────────────────────────────────────────
+    #  🌍 GLOBAL PRICE MOVERS SCAN (>3% up or down, via Yahoo Finance)
+    # ─────────────────────────────────────────────
+
+    print("\n🌍 Scanning global stock price movers (>3%)...")
+    global_hot_names = {}   # name → mover data; tracked closely below + morning digest
+    try:
+        global_hot_names = fetch_global_movers(GLOBAL_WATCHLIST, threshold_pct=3.0)
+        if global_hot_names:
+            print(f"  🔥 {len(global_hot_names)} global movers: {[m['symbol'] for m in global_hot_names.values()]}")
+        else:
+            print("  No global stocks moving >3% right now")
+    except Exception as e:
+        print(f"  [Global Movers Error] {e}")
+
+    # ─────────────────────────────────────────────
+    #  ☀️ MORNING MOVERS DIGEST  (one message/day, first run at/after 10 AM IST)
+    # ─────────────────────────────────────────────
+    if should_send_morning_digest():
+        print("\n☀️ Sending morning movers digest...")
+        try:
+            digest = format_morning_digest(
+                hot_stocks, global_hot_names, vip_names=set(VIP_STOCKS.keys())
+            )
+            await send_message(digest)
+            mark_morning_digest_sent()
+            alerts_sent += 1
+            print("  ☀️  Morning digest sent!")
+        except Exception as e:
+            print(f"  [Morning Digest Error] {e}")
+
+    print("\n🇮🇳 Checking Indian stock updates...")
+
+    for stock in INDIAN_WATCHLIST:
+
+        stock_name     = stock["name"]
+        stock_bse_code = str(stock["BSE Code"]).strip()
+        _raw_sym       = stock.get("symbol", "")
+        stock_symbol   = "" if pd.isna(_raw_sym) else str(_raw_sym).strip().upper()
+
+        matched_updates = []
+
+        # ── Match BSE filings ──
+        for filing in bse_filings:
+            filing_code = str(filing.get("bse_code", "")).strip()
+            if filing_code == stock_bse_code:
+                matched_updates.append({
+                    "source": "BSE Filing",
+                    "title":  filing["title"],
+                    "link":   filing["link"],
+                })
+
+        # ── Match corporate actions ──
+        for action in corporate_actions:
+            if str(action.get("bse_code", "")).strip() == stock_bse_code:
+                matched_updates.append({
+                    "source": f"Corporate Action — {action.get('action_type','')}",
+                    "title":  action["title"],
+                    "link":   action["link"],
+                })
+
+        # ── Match financial results ──────────────
+        for result in financial_results:
+            if str(result.get("bse_code", "")).strip() == stock_bse_code:
+                matched_updates.append({
+                    "source": "BSE Financial Results",
+                    "title":  result["title"],
+                    "link":   result["link"],
+                })
+
+        # ── Match RSS by symbol or name ──
+        for rss in rss_news:
+            if not is_fresh(rss.get("published", ""), threshold_hours=96):   # 4 days — covers weekends
+                continue
+            title_upper = rss["title"].upper()
+            # Only use symbol for matching if it's 5+ chars — short symbols
+            # like IDEA/OIL/RAIN/IPL are common English words and cause false matches
+            symbol_match = bool(
+                stock_symbol
+                and len(stock_symbol) >= 5
+                and re.search(r'\b' + re.escape(stock_symbol) + r'\b', title_upper)
+            )
+            name_match = stock_name.upper() in title_upper
+            if symbol_match or name_match:
+                matched_updates.append({
+                    "source": rss["source"],
+                    "title":  rss["title"],
+                    "link":   rss["link"],
+                })
+
+        # Only print stocks with updates (reduces noise)
+        if matched_updates:
+            print(f"\n  ✅ {stock_name} [{stock_bse_code}]: {len(matched_updates)} updates")
+        else:
+            # Uncomment below line to debug specific stocks:
+            # print(f"  — {stock_name} [{stock_bse_code}]: 0 updates")
+            continue
+
+        # ── Process each matched update ──────────
+
+        is_hot                = stock_bse_code in hot_stocks   # moving >3%
+        company_alerts_sent   = 0
+        max_company_alerts    = 5 if is_hot else 2   # more alerts for hot stocks
+        results_alert_sent    = False  # only 1 financial-results alert per company per run
+
+        if is_hot:
+            print(f"    🔥 HOT STOCK ({hot_stocks[stock_bse_code]['change_pct']}%) — relaxing filter")
+
+        for update in matched_updates[:8]:
+
+            if company_alerts_sent >= max_company_alerts:
+                print(f"    ⏭️  Max {max_company_alerts} alerts/company reached for {stock_name}")
+                break
+
+            title  = update["title"]
+            source = update.get("source", "")
+
+            # Deduplicate financial results: only 1 per company per run
+            # (same PDF can arrive via BSE Filing AND Corporate Action — Financial Results)
+            title_lower = title.lower()
+            is_results = any(w in title_lower for w in [
+                "financial result", "quarterly result", "annual result",
+                "q1", "q2", "q3", "q4", "half year", "audited", "unaudited",
+                "board meeting", "outcome of board",
+            ])
+            if is_results and results_alert_sent:
+                print(f"    ⏭️  Results alert already sent for {stock_name}, skipping: {title[:60]}")
+                continue
+
+            if is_duplicate(title, link=update.get("link", "")):
+                print(f"    ⚠️  Duplicate: {title[:70]}")
+                continue
+
+            if not is_hot and not is_high_signal(title):
+                print(f"    ❌  Low signal: {title[:70]}")
+                continue
+
+            print(f"    📌  Sending: {title[:70]}")
+
+            # ── PDF extraction ───────────────────
+            pdf_text = ""
+            if ".pdf" in update["link"].lower():
+                try:
+                    pdf_text = extract_pdf_text(update["link"])
+                    print(f"    📄  PDF: {len(pdf_text)} chars")
+                except Exception as e:
+                    print(f"    PDF Error: {e}")
+
+            # ── Live price (BSE first, NSE fallback) ─
+            price_data = {"price": "N/A", "change_pct": "N/A"}
+            try:
+                price_data = fetch_bse_price(stock_bse_code)
+            except Exception as e:
+                print(f"    BSE Price Error: {e}")
+
+            if price_data["price"] == "N/A" and stock_symbol:
+                try:
+                    price_data = fetch_nse_price(stock_symbol)
+                    if price_data["price"] != "N/A":
+                        print(f"    💹  NSE price used: ₹{price_data['price']} ({price_data['change_pct']}%)")
+                except Exception as e:
+                    print(f"    NSE Price Error: {e}")
+
+            # ── AI analysis + alerts (OpenAI & Claude, independent) ──
+            try:
+                sent = await _send_ab_alert(
+                    stock_name    = stock_name,
+                    bse_code      = stock_bse_code,
+                    price         = price_data["price"],
+                    change_pct    = price_data["change_pct"],
+                    title         = title,
+                    link          = update["link"],
+                    pdf_text      = pdf_text,
+                    source        = update["source"],
+                    flag          = "🇮🇳",
+                    fetch_article = True,
+                )
+                if sent:
+                    alerts_sent += 1
+                    company_alerts_sent += 1
+                    if is_results:
+                        results_alert_sent = True
+                    print("    📲  Sent!")
+            except Exception as e:
+                print(f"    Telegram Error: {e}")
+
+
+    # ─────────────────────────────────────────────
+    #  🔔 BULK & BLOCK DEALS
+    # ─────────────────────────────────────────────
+
+    print("\n🔔 Checking bulk/block deals...")
+
+    # Build NSE symbol → stock info lookup
+    symbol_to_stock = {
+        str(s.get("symbol", "")).strip().upper(): s
+        for s in INDIAN_WATCHLIST
+        if s.get("symbol") and not pd.isna(s.get("symbol", ""))
+        and str(s.get("symbol", "")).strip()
+    }
+    watchlist_symbols = list(symbol_to_stock.keys())
+
+    bulk_deals  = fetch_bulk_deals(watchlist_symbols)
+    block_deals = fetch_block_deals(watchlist_symbols)
+    all_deals   = bulk_deals + block_deals
+    print(f"  Total deals for watchlist: {len(all_deals)}")
+
+    for deal in all_deals:
+        sym   = deal["symbol"]
+        stock = symbol_to_stock.get(sym, {})
+
+        stock_name = stock.get("name", sym)
+        bse_code   = str(stock.get("BSE Code", "")).strip()
+        title      = deal["title"]
+
+        if is_duplicate(title):
+            print(f"  ⚠️  Duplicate deal: {title[:70]}")
+            continue
+
+        # Fetch live price
+        price_data = {"price": "N/A", "change_pct": "N/A"}
+        if bse_code:
+            try:
+                price_data = fetch_bse_price(bse_code)
+            except Exception:
+                pass
+        if price_data["price"] == "N/A" and sym:
+            try:
+                price_data = fetch_nse_price(sym)
+            except Exception:
+                pass
+
+        message = format_deal_alert(deal, stock_name, price_data)
+        try:
+            await send_message(message)
+            alerts_sent += 1
+            print(f"  📲  Deal alert sent: {title[:60]}")
+        except Exception as e:
+            print(f"  Deal Telegram Error: {e}")
+
+
+    # ─────────────────────────────────────────────
+    #  👤 INSIDER TRADING
+    # ─────────────────────────────────────────────
+
+    print("\n👤 Checking insider trading...")
+
+    # NSE insider API uses NSE symbols — fetch using watchlist_symbols built above
+    insider_txns = fetch_insider_trading(watchlist_symbols)
+
+    for txn in insider_txns:
+        title  = txn["title"]
+        sym    = txn["symbol"]
+        stock  = symbol_to_stock.get(sym, {})
+
+        stock_name = stock.get("name", txn.get("company", sym))
+        bse_code   = str(stock.get("BSE Code", "")).strip()
+
+        if is_duplicate(title):
+            print(f"  ⚠️  Duplicate insider txn: {title[:70]}")
+            continue
+
+        price_data = {"price": "N/A", "change_pct": "N/A"}
+        if bse_code:
+            try:
+                price_data = fetch_bse_price(bse_code)
+            except Exception:
+                pass
+        if price_data["price"] == "N/A" and sym:
+            try:
+                price_data = fetch_nse_price(sym)
+            except Exception:
+                pass
+
+        message = format_insider_alert(txn, stock_name, price_data)
+        try:
+            await send_message(message)
+            alerts_sent += 1
+            print(f"  📲  Insider alert sent: {title[:60]}")
+        except Exception as e:
+            print(f"  Insider Telegram Error: {e}")
+
+
+    # ─────────────────────────────────────────────
+    #  🌍 GLOBAL STOCKS
+    # ─────────────────────────────────────────────
+
+    print("\n🌍 Fetching global stock news concurrently...")
+
+    # Fetch all global stocks in parallel (max 10 at a time) instead of one by one
+    loop = asyncio.get_event_loop()
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futures = {
+            stock_name: loop.run_in_executor(executor, fetch_google_news, stock_name)
+            for stock_name in GLOBAL_NAMES
+        }
+        global_results = {}
+        for stock_name, fut in futures.items():
+            try:
+                global_results[stock_name] = await fut
+            except Exception as e:
+                print(f"  Google News Error ({stock_name}): {e}")
+                global_results[stock_name] = []
+
+    # Retry stocks that returned 0 articles (likely a timeout/rate-limit on first pass)
+    empty_stocks = [s for s, arts in global_results.items() if not arts]
+    if empty_stocks:
+        print(f"  ⚠️  Retrying {len(empty_stocks)} stocks that returned 0 articles...")
+        time.sleep(3)
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            retry_futures = {
+                s: loop.run_in_executor(executor, fetch_google_news, s)
+                for s in empty_stocks
+            }
+            for stock_name, fut in retry_futures.items():
+                try:
+                    result = await fut
+                    if result:
+                        global_results[stock_name] = result
+                        print(f"  ✅  Retry got {len(result)} articles for {stock_name}")
+                except Exception:
+                    pass
+
+    print(f"  Fetched news for {len(global_results)} global stocks")
+
+    # VIP stocks: run MULTIPLE targeted searches (alias field is "|"-separated)
+    # for very strong, deep coverage of ArcelorMittal & Deutsche Telekom.
+    if VIP_STOCKS:
+        # Build (stock_name, query) pairs — one future per query
+        vip_queries = []   # list of (stock_name, query)
+        for stock_name, alias in VIP_STOCKS.items():
+            queries = [q.strip() for q in str(alias).split("|") if q.strip()]
+            for q in queries:
+                vip_queries.append((stock_name, q))
+
+        if vip_queries:
+            with ThreadPoolExecutor(max_workers=6) as executor:
+                vip_futs = [
+                    (sn, loop.run_in_executor(executor, fetch_google_news, q))
+                    for sn, q in vip_queries
+                ]
+            added = {}
+            for stock_name, fut in vip_futs:
+                try:
+                    extra = await fut
+                    if not extra:
+                        continue
+                    existing = {a["title"] for a in global_results.get(stock_name, [])}
+                    new_arts = [a for a in extra if a["title"] not in existing]
+                    global_results[stock_name] = global_results.get(stock_name, []) + new_arts
+                    added[stock_name] = added.get(stock_name, 0) + len(new_arts)
+                except Exception:
+                    pass
+            for stock_name, n in added.items():
+                print(f"  ⭐  VIP {stock_name}: +{n} extra articles from {len([1 for sn,_ in vip_queries if sn==stock_name])} targeted searches")
+
+    # Junk patterns to block for global stocks — chart pages, data pages, no real news
+    GLOBAL_JUNK = [
+        "stock price, quote & chart", "technical analysis", "trend, signals & chart",
+        "share price -", "stock price -", "share cfd", "stock cfd",
+        "short interest", "options activity", "put/call ratio",
+        "holdings in", "acquires shares of", "grows holdings", "position in",
+        "llc buys", "inc. buys", "fund buys", "etf buys",
+    ]
+
+    import re as _re
+
+    for stock_name, articles in global_results.items():
+
+        is_vip        = stock_name in VIP_STOCKS
+        is_hot_global = stock_name in global_hot_names   # moving >3% intraday
+        max_articles  = 20 if (is_vip or is_hot_global) else 10
+        max_alerts    = 5  if (is_vip or is_hot_global) else 2
+        freshness_hrs = 168 if is_vip else (120 if not is_hot_global else 120)
+
+        if is_hot_global:
+            chg = global_hot_names[stock_name]["change_pct"]
+            print(f"  🔥  HOT GLOBAL ({chg}%): {stock_name} ({len(articles)} articles, max {max_alerts} alerts)")
+        elif is_vip:
+            print(f"  ⭐  VIP: {stock_name} ({len(articles)} articles, max {max_alerts} alerts)")
+        else:
+            print(f"  Found {len(articles)} articles for {stock_name}")
+
+        sent_this_stock = 0
+
+        for article in articles[:max_articles]:
+
+            title     = article["title"]
+            link      = article.get("link", "")
+            published = article.get("published", "")
+
+            if sent_this_stock >= max_alerts:
+                break
+
+            # Require a date
+            if not published:
+                continue
+
+            if not is_fresh(published, threshold_hours=freshness_hrs):
+                if is_vip:
+                    print(f"    ⏭️  Too old ({published[:16]}): {title[:50]}")
+                continue
+
+            # Block obvious junk pages (skip even for VIP)
+            title_lower = title.lower()
+            if any(junk in title_lower for junk in GLOBAL_JUNK):
+                continue
+
+            if is_duplicate(title, link=link):
+                continue
+
+            print(f"    {'⭐' if is_vip else '✅'}  Processing: {title[:70]}")
+
+            try:
+                sent = await _send_ab_alert(
+                    stock_name    = stock_name,
+                    bse_code      = "",
+                    price         = "N/A",
+                    change_pct    = "N/A",
+                    title         = title,
+                    link          = link,
+                    pdf_text      = "",
+                    source        = "Google News",
+                    flag          = "🌍",
+                    fetch_article = True,   # no pdf_text — each AI fetches the article
+                )
+                if sent:
+                    alerts_sent += 1
+                    sent_this_stock += 1
+                    print("    📲  Sent!")
+            except Exception as e:
+                print(f"    Telegram Error: {e}")
+
+    # ─────────────────────────────────────────────
+    #  🇺🇸 SEC FILINGS (US stocks — 8-K, 10-Q, 10-K)
+    # ─────────────────────────────────────────────
+
+    print("\n🇺🇸 Fetching SEC EDGAR filings...")
+    try:
+        sec_filings = fetch_sec_filings(GLOBAL_WATCHLIST, days_back=7)
+        print(f"  SEC Filings: {len(sec_filings)}")
+
+        for filing in sec_filings:
+            ticker  = filing["ticker"]
+            title   = filing["title"]
+            link    = filing["link"]
+            source  = filing["source"]
+            company = filing.get("company", ticker)
+
+            if is_duplicate(title, link=link):
+                continue
+
+            print(f"  📌  SEC: {title[:80]}")
+
+            # Fetch filing text — use SEC extractor (handles HTML + proper headers)
+            pdf_text = ""
+            try:
+                pdf_text = extract_sec_filing_text(link)
+                if pdf_text:
+                    print(f"    📄  Extracted {len(pdf_text)} chars")
+            except Exception as ex:
+                print(f"    SEC fetch error: {ex}")
+
+            try:
+                sent = await _send_ab_alert(
+                    stock_name    = company,
+                    bse_code      = ticker,
+                    price         = "N/A",
+                    change_pct    = "N/A",
+                    title         = title,
+                    link          = link,
+                    pdf_text      = pdf_text,
+                    source        = source,
+                    flag          = "🇺🇸",
+                    fetch_article = not bool(pdf_text),
+                )
+                if sent:
+                    alerts_sent += 1
+                    print("    📲  SEC alert sent!")
+            except Exception as e:
+                print(f"    Telegram Error: {e}")
+
+    except Exception as e:
+        print(f"  [SEC] Pipeline error: {e}")
+
+
+    # ─────────────────────────────────────────────
+    #  📊 FII/DII DAILY DIGEST  (sent once after 5:30pm IST)
+    # ─────────────────────────────────────────────
+
+    if should_send_fii_dii():
+        print("\n📊 Fetching FII/DII data...")
+        fii_dii = fetch_fii_dii_data()
+        if fii_dii:
+            fii_msg = format_fii_dii_message(fii_dii)
+            if fii_msg:
+                try:
+                    await send_message(fii_msg)
+                    mark_fii_dii_sent()
+                    alerts_sent += 1
+                    print("  📲  FII/DII digest sent!")
+                except Exception as e:
+                    print(f"  FII/DII Telegram Error: {e}")
+        else:
+            print("  [FII/DII] No data available yet — will retry next cycle")
+
+
+    # ── Heartbeat: notify if no alerts for 1 hour ──
+    if alerts_sent > 0:
+        _save_last_alert_time()
+    else:
+        last_alert  = _get_last_alert_time()
+        mins_silent = (time.time() - last_alert) / 60
+        if mins_silent >= 60:
+            try:
+                await send_message(
+                    "🤖 <b>Portfolio Radar — Status Update</b>\n\n"
+                    "✅ Bot is running\n"
+                    "📭 No new updates on your portfolio stocks in the last 1 hour"
+                )
+                _save_last_alert_time()
+                print("    📲  Heartbeat sent (no updates for 1 hour)")
+            except Exception as e:
+                print(f"    Heartbeat Error: {e}")
+
+    print("\n✅ Pipeline completed")
+
+
+# ─────────────────────────────────────────────
+#  SCHEDULER
+# ─────────────────────────────────────────────
+
+def start_scheduler():
+
+    scheduler = BlockingScheduler()
+
+    scheduler.add_job(
+        lambda: asyncio.run(run_pipeline()),
+        "interval",
+        minutes=15,
+        max_instances=1,          # never run two pipelines at the same time
+        misfire_grace_time=600,   # silence "missed" warnings if run starts up to 10 min late
+    )
+
+    print("✅ Scheduler started — every 15 minutes")
+    print("▶️  Running first pipeline now...\n")
+
+    asyncio.run(run_pipeline())
+
+    scheduler.start()

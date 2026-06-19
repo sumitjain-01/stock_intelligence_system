@@ -1,0 +1,162 @@
+"""
+pdf_parser.py
+-------------
+Extracts full text from BSE filing PDFs in original page order.
+Uses gpt-4o's large context window — no artificial page/char limits.
+"""
+
+import os
+import tempfile
+import requests
+import pdfplumber
+
+
+BSE_PDF_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Referer": "https://www.bseindia.com/",
+    "Accept":  "application/pdf,*/*",
+}
+
+# SEC EDGAR requires a specific User-Agent format
+SEC_EDGAR_HEADERS = {
+    "User-Agent": "PortfolioRadar sumitsanghavi09@gmail.com",
+    "Accept":     "text/html,application/xhtml+xml,application/xml,*/*",
+    "Accept-Encoding": "gzip, deflate",
+}
+
+
+def extract_sec_filing_text(url: str, max_chars: int = 12000) -> str:
+    """
+    Fetches and extracts text from SEC EDGAR HTML filings (.htm/.html).
+    SEC requires a specific User-Agent header — uses SEC_EDGAR_HEADERS.
+    Falls back to PDF extraction if URL ends in .pdf.
+    """
+    if not url or not url.strip():
+        return ""
+
+    try:
+        print(f"  [SEC] Fetching filing: {url[-70:]}")
+        resp = requests.get(url, headers=SEC_EDGAR_HEADERS, timeout=20)
+        if resp.status_code != 200:
+            print(f"  [SEC] HTTP {resp.status_code}")
+            return ""
+
+        content_type = resp.headers.get("Content-Type", "")
+
+        # PDF filing
+        if "pdf" in content_type.lower() or url.lower().endswith(".pdf"):
+            tmp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                    tmp.write(resp.content)
+                    tmp_path = tmp.name
+                with pdfplumber.open(tmp_path) as pdf:
+                    texts = [page.extract_text() or "" for page in pdf.pages]
+                return "\n\n".join(t for t in texts if t.strip())[:max_chars]
+            finally:
+                if tmp_path and os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+
+        # HTML filing (most SEC documents)
+        try:
+            from bs4 import BeautifulSoup
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for tag in soup(["script", "style", "nav", "footer", "header", "ix:header"]):
+                tag.decompose()
+            text = soup.get_text(separator="\n", strip=True)
+            # Collapse excessive blank lines
+            import re
+            text = re.sub(r"\n{3,}", "\n\n", text)
+            print(f"  [SEC] Extracted {len(text)} chars from HTML")
+            return text[:max_chars]
+        except ImportError:
+            import re
+            text = re.sub(r"<[^>]+>", " ", resp.text)
+            text = re.sub(r"\s+", " ", text).strip()
+            return text[:max_chars]
+
+    except Exception as e:
+        print(f"  [SEC] Fetch error: {e}")
+        return ""
+
+
+def extract_pdf_text(pdf_url: str, max_chars: int = 25000) -> str:
+    """
+    Downloads a PDF from BSE and extracts full text in original page order.
+
+    Parameters
+    ----------
+    pdf_url   : full URL to the PDF
+    max_chars : character limit (default 25000 — covers most BSE result PDFs fully)
+
+    Returns
+    -------
+    Full extracted text string, or "" on failure.
+    """
+
+    if not pdf_url or not pdf_url.strip():
+        return ""
+
+    tmp_path = None
+
+    try:
+        # ── Download PDF ─────────────────────────
+        print(f"  [PDF] Downloading: {pdf_url[-60:]}")
+
+        response = requests.get(
+            pdf_url,
+            headers=BSE_PDF_HEADERS,
+            timeout=30,
+            stream=True,
+        )
+
+        if response.status_code != 200:
+            print(f"  [PDF] HTTP {response.status_code} — skipping")
+            return ""
+
+        # Check it's actually a PDF (BSE sometimes returns HTML error page)
+        content_type = response.headers.get("Content-Type", "")
+        if "html" in content_type.lower():
+            print(f"  [PDF] Got HTML not PDF — BSE may have blocked")
+            return ""
+
+        # ── Save to temp file ────────────────────
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+            tmp.write(response.content)
+            tmp_path = tmp.name
+
+        # ── Extract all pages in original order ──
+        with pdfplumber.open(tmp_path) as pdf:
+            total_pages = len(pdf.pages)
+            print(f"  [PDF] {total_pages} pages — extracting full text")
+
+            page_texts = []
+            for i, page in enumerate(pdf.pages):
+                text = page.extract_text() or ""
+                if text.strip():
+                    page_texts.append(f"--- Page {i+1} ---\n{text}")
+
+            full_text = "\n\n".join(page_texts)
+
+        char_count = len(full_text)
+        print(f"  [PDF] Extracted {char_count} chars from {total_pages} pages")
+
+        if char_count > max_chars:
+            print(f"  [PDF] Truncating to {max_chars} chars")
+
+        return full_text[:max_chars]
+
+    except Exception as e:
+        print(f"  [PDF] Error: {e}")
+        return ""
+
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
