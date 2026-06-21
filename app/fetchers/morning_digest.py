@@ -22,8 +22,10 @@ def _ist_now() -> datetime:
 
 
 def should_send_morning_digest() -> bool:
-    """True only if it's on/after 10:00 AM IST and not already sent today."""
+    """True only if it's a weekday, on/after 10:00 AM IST, and not already sent today."""
     now = _ist_now()
+    if now.weekday() >= 5:   # 5=Saturday, 6=Sunday — markets closed
+        return False
     if now.hour < 10:
         return False
     today = now.strftime("%Y-%m-%d")
@@ -76,4 +78,30 @@ def format_morning_digest(indian_movers: dict, global_movers: dict,
         lines.append("✅ No portfolio stocks moved more than 3% — calm open.\n")
 
     lines.append("📲 Detailed news for any movers follows through the day.")
+    return "\n".join(lines)
+
+
+def format_morning_digest_india(indian_movers: dict) -> str:
+    """India-only digest for Discord #india-stocks channel. Returns empty string if no movers."""
+    if not indian_movers:
+        return ""
+    now_str = _ist_now().strftime("%d %b %Y, %I:%M %p IST")
+    lines   = [f"☀️ <b>Morning Movers — Indian Stocks (&gt;3%)</b>", f"<i>{now_str}</i>\n"]
+    for m in sorted(indian_movers.values(), key=lambda m: abs(m["change"]), reverse=True):
+        dot = "🟢" if m["change"] > 0 else "🔴"
+        lines.append(f"{dot} <b>{m['name']}</b> ({m['symbol']}): ₹{m['price']} ({m['change_pct']}%)")
+    return "\n".join(lines)
+
+
+def format_morning_digest_global(global_movers: dict, vip_names: set = None) -> str:
+    """Global-only digest for Discord #international-stocks channel. Returns empty string if no movers."""
+    if not global_movers:
+        return ""
+    vip_names = vip_names or set()
+    now_str   = _ist_now().strftime("%d %b %Y, %I:%M %p IST")
+    lines     = [f"☀️ <b>Morning Movers — Global Stocks (&gt;3%)</b>", f"<i>{now_str}</i>\n"]
+    for m in sorted(global_movers.values(), key=lambda m: abs(m["change"]), reverse=True):
+        dot  = "🟢" if m["change"] > 0 else "🔴"
+        star = "⭐ " if m["name"] in vip_names else ""
+        lines.append(f"{dot} {star}<b>{m['name']}</b> ({m['symbol']}): ${m['price']} ({m['change_pct']}%)")
     return "\n".join(lines)

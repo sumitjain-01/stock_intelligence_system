@@ -158,6 +158,21 @@ async def send_international(text: str) -> bool:
     return tg_ok or discord_ok
 
 
+async def send_telegram_only(text: str) -> bool:
+    """Send ONLY to Telegram — no Discord. Used when Discord routing is handled separately."""
+    return _send_sync(text)
+
+
+async def discord_only_india(text: str) -> bool:
+    """Send ONLY to Discord #india-stocks channel — not Telegram."""
+    return _send_sync_discord(text, DISCORD_WEBHOOK_INDIA)
+
+
+async def discord_only_international(text: str) -> bool:
+    """Send ONLY to Discord #international-stocks channel — not Telegram."""
+    return _send_sync_discord(text, DISCORD_WEBHOOK_INTERNATIONAL)
+
+
 def _send_sync_claude(text: str) -> bool:
     """Send via the Claude comparison bot. No-op if not configured."""
     if not BOT_TOKEN_CLAUDE:

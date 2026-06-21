@@ -37,6 +37,8 @@ from app.fetchers.morning_digest import (
     should_send_morning_digest,
     mark_morning_digest_sent,
     format_morning_digest,
+    format_morning_digest_india,
+    format_morning_digest_global,
 )
 from app.fetchers.fii_dii import (
     fetch_fii_dii_data,
@@ -55,7 +57,10 @@ from app.ai.news_analyzer import analyze_news, format_telegram_alert
 from app.ai.news_analyzer import OPENAI_API_KEY, ANTHROPIC_API_KEY
 from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
 
-from app.telegram.bot_sender import send_message, send_india, send_international
+from app.telegram.bot_sender import (
+    send_message, send_india, send_international,
+    send_telegram_only, discord_only_india, discord_only_international,
+)
 
 import pandas as pd
 import asyncio
@@ -289,10 +294,19 @@ async def run_pipeline():
     if should_send_morning_digest():
         print("\n☀️ Sending morning movers digest...")
         try:
-            digest = format_morning_digest(
-                hot_stocks, global_hot_names, vip_names=set(VIP_STOCKS.keys())
-            )
-            await send_message(digest)
+            vip_names = set(VIP_STOCKS.keys())
+
+            # Telegram: single combined message (unchanged)
+            await send_telegram_only(format_morning_digest(hot_stocks, global_hot_names, vip_names=vip_names))
+
+            # Discord: split by channel so each channel only sees its market
+            india_msg  = format_morning_digest_india(hot_stocks)
+            global_msg = format_morning_digest_global(global_hot_names, vip_names=vip_names)
+            if india_msg:
+                await discord_only_india(india_msg)
+            if global_msg:
+                await discord_only_international(global_msg)
+
             mark_morning_digest_sent()
             alerts_sent += 1
             print("  ☀️  Morning digest sent!")
@@ -810,17 +824,31 @@ async def run_pipeline():
 
 def start_scheduler():
 
-    scheduler = BlockingScheduler()
+    scheduler = BlockingScheduler(timezone="Asia/Kolkata")
 
+    # Weekdays (Mon–Fri): every 15 minutes — active markets, high news flow
     scheduler.add_job(
         lambda: asyncio.run(run_pipeline()),
-        "interval",
-        minutes=15,
-        max_instances=1,          # never run two pipelines at the same time
-        misfire_grace_time=600,   # silence "missed" warnings if run starts up to 10 min late
+        "cron",
+        day_of_week="mon-fri",
+        minute="0,15,30,45",
+        max_instances=1,
+        misfire_grace_time=600,
     )
 
-    print("✅ Scheduler started — every 15 minutes")
+    # Weekends (Sat–Sun): every 60 minutes — markets closed, low activity
+    scheduler.add_job(
+        lambda: asyncio.run(run_pipeline()),
+        "cron",
+        day_of_week="sat,sun",
+        minute="0",
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+
+    print("✅ Scheduler started")
+    print("   📅 Weekdays (Mon–Fri): every 15 minutes")
+    print("   📅 Weekends (Sat–Sun): every 60 minutes")
     print("▶️  Running first pipeline now...\n")
 
     asyncio.run(run_pipeline())
