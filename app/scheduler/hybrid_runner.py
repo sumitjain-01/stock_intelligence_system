@@ -46,8 +46,9 @@ from app.fetchers.fii_dii import (
 )
 
 from app.filters.source_filter import is_high_signal
-from app.filters.duplicate_detector import is_duplicate, get_daily_alert_count, increment_daily_alert_count
+from app.filters.duplicate_detector import is_duplicate
 from app.filters.duplicate_detector import _normalize as _norm_title
+from app.filters.story_dedup import is_same_story, record_sent_story
 from app.filters.freshness_filter import is_fresh
 
 from app.ai.news_analyzer import analyze_news, format_telegram_alert
@@ -638,24 +639,16 @@ async def run_pipeline():
         is_vip        = stock_name in VIP_STOCKS
         is_hot_global = stock_name in global_hot_names   # moving >3% intraday
         max_articles  = 20 if (is_vip or is_hot_global) else 10
-        # Daily caps (per-stock, resets at midnight) — prevents flood across many runs
-        daily_cap     = 4 if (is_vip or is_hot_global) else 2
-        # Freshness: tighter windows cut off old stories re-surfacing in Google News
+        # Freshness: tight windows cut off old stories re-surfacing in Google News
         freshness_hrs = 72 if is_vip else (48 if not is_hot_global else 48)
-
-        today_sent = get_daily_alert_count(stock_name)
 
         if is_hot_global:
             chg = global_hot_names[stock_name]["change_pct"]
-            print(f"  🔥  HOT GLOBAL ({chg}%): {stock_name} ({len(articles)} articles, daily cap {daily_cap}, sent today {today_sent})")
+            print(f"  🔥  HOT GLOBAL ({chg}%): {stock_name} ({len(articles)} articles)")
         elif is_vip:
-            print(f"  ⭐  VIP: {stock_name} ({len(articles)} articles, daily cap {daily_cap}, sent today {today_sent})")
+            print(f"  ⭐  VIP: {stock_name} ({len(articles)} articles)")
         else:
-            print(f"  Found {len(articles)} articles for {stock_name} (daily cap {daily_cap}, sent today {today_sent})")
-
-        if today_sent >= daily_cap:
-            print(f"  🚫  Daily cap ({daily_cap}) reached for {stock_name} — skipping")
-            continue
+            print(f"  Found {len(articles)} articles for {stock_name}")
 
         sent_this_stock = 0
 
@@ -664,9 +657,6 @@ async def run_pipeline():
             title     = article["title"]
             link      = article.get("link", "")
             published = article.get("published", "")
-
-            if today_sent + sent_this_stock >= daily_cap:
-                break
 
             # Require a date
             if not published:
@@ -683,6 +673,13 @@ async def run_pipeline():
                 continue
 
             if is_duplicate(title, link=link):
+                continue
+
+            # Semantic story dedup — suppress if we already alerted on the same
+            # event for this stock (even from a different publisher / wording)
+            if is_same_story(stock_name, title):
+                # Mark as seen so title-dedup catches it next time without an API call
+                is_duplicate(title)
                 continue
 
             print(f"    {'⭐' if is_vip else '✅'}  Processing: {title[:70]}")
@@ -703,7 +700,8 @@ async def run_pipeline():
                 if sent:
                     alerts_sent += 1
                     sent_this_stock += 1
-                    increment_daily_alert_count(stock_name)
+                    # Store embedding so future same-story articles are suppressed
+                    record_sent_story(stock_name, title)
                     print("    📲  Sent!")
             except Exception as e:
                 print(f"    Telegram Error: {e}")
