@@ -46,7 +46,8 @@ from app.fetchers.fii_dii import (
 )
 
 from app.filters.source_filter import is_high_signal
-from app.filters.duplicate_detector import is_duplicate
+from app.filters.duplicate_detector import is_duplicate, get_daily_alert_count, increment_daily_alert_count
+from app.filters.duplicate_detector import _normalize as _norm_title
 from app.filters.freshness_filter import is_fresh
 
 from app.ai.news_analyzer import analyze_news, format_telegram_alert
@@ -610,8 +611,10 @@ async def run_pipeline():
                     extra = await fut
                     if not extra:
                         continue
-                    existing = {a["title"] for a in global_results.get(stock_name, [])}
-                    new_arts = [a for a in extra if a["title"] not in existing]
+                    # Use normalized title comparison (not exact) — same story with slightly
+                    # different wording from two search queries would otherwise both get queued
+                    existing_norm = {_norm_title(a["title"]) for a in global_results.get(stock_name, [])}
+                    new_arts = [a for a in extra if _norm_title(a["title"]) not in existing_norm]
                     global_results[stock_name] = global_results.get(stock_name, []) + new_arts
                     added[stock_name] = added.get(stock_name, 0) + len(new_arts)
                 except Exception:
@@ -635,16 +638,24 @@ async def run_pipeline():
         is_vip        = stock_name in VIP_STOCKS
         is_hot_global = stock_name in global_hot_names   # moving >3% intraday
         max_articles  = 20 if (is_vip or is_hot_global) else 10
-        max_alerts    = 5  if (is_vip or is_hot_global) else 2
-        freshness_hrs = 168 if is_vip else (120 if not is_hot_global else 120)
+        # Daily caps (per-stock, resets at midnight) — prevents flood across many runs
+        daily_cap     = 4 if (is_vip or is_hot_global) else 2
+        # Freshness: tighter windows cut off old stories re-surfacing in Google News
+        freshness_hrs = 72 if is_vip else (48 if not is_hot_global else 48)
+
+        today_sent = get_daily_alert_count(stock_name)
 
         if is_hot_global:
             chg = global_hot_names[stock_name]["change_pct"]
-            print(f"  🔥  HOT GLOBAL ({chg}%): {stock_name} ({len(articles)} articles, max {max_alerts} alerts)")
+            print(f"  🔥  HOT GLOBAL ({chg}%): {stock_name} ({len(articles)} articles, daily cap {daily_cap}, sent today {today_sent})")
         elif is_vip:
-            print(f"  ⭐  VIP: {stock_name} ({len(articles)} articles, max {max_alerts} alerts)")
+            print(f"  ⭐  VIP: {stock_name} ({len(articles)} articles, daily cap {daily_cap}, sent today {today_sent})")
         else:
-            print(f"  Found {len(articles)} articles for {stock_name}")
+            print(f"  Found {len(articles)} articles for {stock_name} (daily cap {daily_cap}, sent today {today_sent})")
+
+        if today_sent >= daily_cap:
+            print(f"  🚫  Daily cap ({daily_cap}) reached for {stock_name} — skipping")
+            continue
 
         sent_this_stock = 0
 
@@ -654,7 +665,7 @@ async def run_pipeline():
             link      = article.get("link", "")
             published = article.get("published", "")
 
-            if sent_this_stock >= max_alerts:
+            if today_sent + sent_this_stock >= daily_cap:
                 break
 
             # Require a date
@@ -692,6 +703,7 @@ async def run_pipeline():
                 if sent:
                     alerts_sent += 1
                     sent_this_stock += 1
+                    increment_daily_alert_count(stock_name)
                     print("    📲  Sent!")
             except Exception as e:
                 print(f"    Telegram Error: {e}")

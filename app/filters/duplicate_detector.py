@@ -9,8 +9,10 @@ import os
 import json
 import re
 import time
+from datetime import date
 
-SEEN_FILE = "data/seen_news.json"
+SEEN_FILE        = "data/seen_news.json"
+DAILY_CAP_FILE   = "data/daily_alert_caps.json"
 
 
 def _load_seen() -> dict:
@@ -75,6 +77,41 @@ def is_duplicate(title: str, ttl_hours: int = None, link: str = "") -> bool:
         seen[pdf_key] = ts
     _save_seen(seen)
     return False
+
+
+def _load_daily_caps() -> dict:
+    os.makedirs("data", exist_ok=True)
+    today = str(date.today())
+    try:
+        with open(DAILY_CAP_FILE) as f:
+            data = json.load(f)
+        if data.get("date") != today:
+            return {"date": today, "counts": {}}
+        return data
+    except Exception:
+        return {"date": today, "counts": {}}
+
+
+def _save_daily_caps(data: dict):
+    os.makedirs("data", exist_ok=True)
+    try:
+        with open(DAILY_CAP_FILE, "w") as f:
+            json.dump(data, f)
+    except Exception as e:
+        print(f"[DailyCap] Save error: {e}")
+
+
+def get_daily_alert_count(stock_name: str) -> int:
+    """Returns how many alerts have been sent for this stock today."""
+    data = _load_daily_caps()
+    return data["counts"].get(stock_name, 0)
+
+
+def increment_daily_alert_count(stock_name: str):
+    """Increments today's alert count for this stock."""
+    data = _load_daily_caps()
+    data["counts"][stock_name] = data["counts"].get(stock_name, 0) + 1
+    _save_daily_caps(data)
 
 
 def clear_seen():
