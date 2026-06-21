@@ -23,9 +23,12 @@ CHAT_ID   = os.getenv("TELEGRAM_CHAT_ID",   "")
 BOT_TOKEN_CLAUDE = os.getenv("TELEGRAM_BOT_TOKEN_CLAUDE", "")
 CHAT_ID_CLAUDE   = os.getenv("TELEGRAM_CHAT_ID_CLAUDE", CHAT_ID)   # defaults to same group
 
-# ── Discord backup channel (parallel to Telegram — never go blind) ─────────
-# Every alert is mirrored here so if Telegram is banned/down, Discord keeps flowing.
-DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")
+# ── Discord channels ────────────────────────────────────────────────────────
+# Two dedicated channels: one for Indian stocks, one for global/international.
+# If the specific channel webhook is not set, falls back to the single webhook.
+DISCORD_WEBHOOK_URL          = os.getenv("DISCORD_WEBHOOK_URL", "")          # legacy fallback
+DISCORD_WEBHOOK_INDIA        = os.getenv("DISCORD_WEBHOOK_INDIA",  DISCORD_WEBHOOK_URL)
+DISCORD_WEBHOOK_INTERNATIONAL = os.getenv("DISCORD_WEBHOOK_INTERNATIONAL", DISCORD_WEBHOOK_URL)
 
 
 def _html_to_discord(text: str) -> str:
@@ -52,9 +55,10 @@ def _html_to_discord(text: str) -> str:
     return t
 
 
-def _send_sync_discord(text: str) -> bool:
-    """Mirror an alert to Discord via webhook. No-op if URL not set."""
-    if not DISCORD_WEBHOOK_URL:
+def _send_sync_discord(text: str, webhook_url: str = "") -> bool:
+    """Send to a Discord webhook. No-op if URL is empty."""
+    url = webhook_url or DISCORD_WEBHOOK_URL
+    if not url:
         return False
 
     content = _html_to_discord(text)
@@ -64,7 +68,6 @@ def _send_sync_discord(text: str) -> bool:
         if len(content) <= 2000:
             chunks.append(content)
             break
-        # Try to split on a newline before the 2000 boundary
         cut = content.rfind("\n", 0, 2000)
         if cut == -1:
             cut = 2000
@@ -75,11 +78,10 @@ def _send_sync_discord(text: str) -> bool:
     for chunk in chunks:
         try:
             resp = requests.post(
-                DISCORD_WEBHOOK_URL,
+                url,
                 json={"content": chunk, "flags": 4},   # flags=4 = suppress link embeds
                 timeout=15,
             )
-            # Discord returns 204 No Content on success
             if resp.status_code not in (200, 204):
                 print(f"[Discord] HTTP {resp.status_code}: {resp.text[:200]}")
                 ok = False
@@ -129,12 +131,30 @@ def _send_sync(text: str, use_html: bool = True) -> bool:
 
 async def send_message(text: str) -> bool:
     """
-    Async wrapper — called by hybrid_runner.py with await.
-    Sends to Telegram AND mirrors to Discord (backup channel).
-    Returns True if EITHER channel succeeds, so one outage never blocks alerts.
+    Generic send — Telegram + legacy single Discord webhook.
+    Used for system messages (heartbeat, morning digest, FII/DII) that
+    don't belong to a specific channel.
     """
     tg_ok      = _send_sync(text)
     discord_ok = _send_sync_discord(text)
+    return tg_ok or discord_ok
+
+
+async def send_india(text: str) -> bool:
+    """
+    Indian stock alert → Telegram + Discord #india-stocks channel.
+    """
+    tg_ok      = _send_sync(text)
+    discord_ok = _send_sync_discord(text, DISCORD_WEBHOOK_INDIA)
+    return tg_ok or discord_ok
+
+
+async def send_international(text: str) -> bool:
+    """
+    International/global stock alert → Telegram + Discord #international-stocks channel.
+    """
+    tg_ok      = _send_sync(text)
+    discord_ok = _send_sync_discord(text, DISCORD_WEBHOOK_INTERNATIONAL)
     return tg_ok or discord_ok
 
 

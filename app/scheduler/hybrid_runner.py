@@ -55,7 +55,7 @@ from app.ai.news_analyzer import analyze_news, format_telegram_alert
 from app.ai.news_analyzer import OPENAI_API_KEY, ANTHROPIC_API_KEY
 from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
 
-from app.telegram.bot_sender import send_message
+from app.telegram.bot_sender import send_message, send_india, send_international
 
 import pandas as pd
 import asyncio
@@ -108,6 +108,9 @@ async def _send_ab_alert(*, stock_name, bse_code, price, change_pct,
             link=link, flag=flag,
         )
 
+    # Route to the right Discord channel based on flag
+    _send = send_india if flag == "🇮🇳" else send_international
+
     # OpenAI (primary provider — always runs)
     o    = _analyze("openai")
     o_ok = bool(not o.get("not_relevant") and o.get("summary"))
@@ -115,7 +118,7 @@ async def _send_ab_alert(*, stock_name, bse_code, price, change_pct,
     # Single-provider mode (no Claude key): keep old behaviour
     if not AB_TEST_ENABLED:
         if o_ok:
-            await send_message(_fmt(o["summary"]))
+            await _send(_fmt(o["summary"]))
             return True
         print(f"    ⏭️  Not relevant to {stock_name}: {title[:55]}")
         return False
@@ -130,20 +133,20 @@ async def _send_ab_alert(*, stock_name, bse_code, price, change_pct,
 
     # OpenAI alert, or a skip-note if it disagreed with a relevant Claude
     if o_ok:
-        await send_message(OPENAI_LABEL + _fmt(o["summary"]))
+        await _send(OPENAI_LABEL + _fmt(o["summary"]))
         print("    🤖  OpenAI alert sent!")
         sent = True
     elif c_ok:
-        await send_message(skip_o)
+        await _send(skip_o)
         print("    🤖  OpenAI skipped (note sent)")
 
     # Claude alert, or a skip-note if it disagreed with a relevant OpenAI
     if c_ok:
-        await send_message(CLAUDE_LABEL + _fmt(c["summary"]))
+        await _send(CLAUDE_LABEL + _fmt(c["summary"]))
         print("    🟣  Claude alert sent!")
         sent = True
     elif o_ok:
-        await send_message(skip_c)
+        await _send(skip_c)
         print("    🟣  Claude skipped (note sent)")
 
     if not o_ok and not c_ok:
