@@ -19,6 +19,10 @@ except ImportError:
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID   = os.getenv("TELEGRAM_CHAT_ID",   "")
 
+# ── Tor SOCKS5 proxy — routes Telegram traffic around regional blocks ────────
+# Tor runs locally on port 9050. socks5h = hostname resolved through proxy too.
+_TOR_PROXY = {"http": "socks5h://127.0.0.1:9050", "https": "socks5h://127.0.0.1:9050"}
+
 # ── Claude comparison bot (optional — leave blank to disable) ──────────────
 BOT_TOKEN_CLAUDE = os.getenv("TELEGRAM_BOT_TOKEN_CLAUDE", "")
 CHAT_ID_CLAUDE   = os.getenv("TELEGRAM_CHAT_ID_CLAUDE", CHAT_ID)   # defaults to same group
@@ -105,7 +109,8 @@ def _send_sync(text: str, use_html: bool = True) -> bool:
         resp   = requests.post(
             f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
             data=payload,
-            timeout=15,
+            proxies=_TOR_PROXY,
+            timeout=30,
         )
         result = resp.json()
 
@@ -187,7 +192,8 @@ def _send_sync_claude(text: str) -> bool:
         resp   = requests.post(
             f"https://api.telegram.org/bot{BOT_TOKEN_CLAUDE}/sendMessage",
             data=payload,
-            timeout=15,
+            proxies=_TOR_PROXY,
+            timeout=30,
         )
         result = resp.json()
         if result.get("ok"):

@@ -34,6 +34,8 @@ INDIAN_CSV  = "indian_watchlist.csv"
 GLOBAL_CSV  = "global_watchlist.csv"
 IST         = timezone(timedelta(hours=5, minutes=30))
 
+_TOR_PROXY = {"http": "socks5h://127.0.0.1:9050", "https": "socks5h://127.0.0.1:9050"}
+
 _start_time = time.time()   # set at module load = bot start time
 
 
@@ -50,7 +52,8 @@ def _send(chat_id: str, text: str):
                 "parse_mode":               "HTML",
                 "disable_web_page_preview": True,
             },
-            timeout=15,
+            proxies=_TOR_PROXY,
+            timeout=30,
         )
         result = resp.json()
         if not result.get("ok"):
@@ -61,7 +64,8 @@ def _send(chat_id: str, text: str):
                 requests.post(
                     f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
                     data={"chat_id": chat_id, "text": clean, "disable_web_page_preview": True},
-                    timeout=15,
+                    proxies=_TOR_PROXY,
+                    timeout=30,
                 )
     except Exception as e:
         print(f"[CMD] Send error: {e}")
@@ -77,7 +81,8 @@ def _get_updates(offset: int, timeout: int = 25) -> list:
                 "timeout":         timeout,
                 "allowed_updates": ["message"],
             },
-            timeout=timeout + 5,
+            proxies=_TOR_PROXY,
+            timeout=timeout + 10,
         )
         if resp.status_code == 200:
             return resp.json().get("result", [])
