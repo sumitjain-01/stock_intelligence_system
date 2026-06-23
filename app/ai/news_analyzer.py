@@ -200,61 +200,93 @@ def _fetch_article(url: str) -> str:
 
 def _call_ai(user_prompt: str, provider: str = None) -> str:
     """
-    Call the configured AI provider.
+    Call the configured AI provider with exponential backoff retry.
+    Retries up to 4 times on overload (529) or rate-limit (429) errors.
     provider=None  → use AI_PROVIDER global (default)
     provider="openai"    → force OpenAI GPT-4.1
     provider="anthropic" → force Claude
     """
-    use = provider or AI_PROVIDER
+    import time as _time
 
-    if use == "openai" and OPENAI_API_KEY:
-        r = requests.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
-            json={
-                "model": "gpt-4.1",
-                "max_tokens": 900,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user",   "content": user_prompt},
-                ],
-            },
-            timeout=30,
-        )
-        r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"].strip()
+    use        = provider or AI_PROVIDER
+    max_tries  = 4
+    base_delay = 5   # seconds — doubles each retry: 5, 10, 20, 40
 
-    elif use == "anthropic" and ANTHROPIC_API_KEY:
-        r = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={
-                "model": "claude-sonnet-4-6",
-                "max_tokens": 900,
-                "system": SYSTEM_PROMPT,
-                "messages": [{"role": "user", "content": user_prompt}],
-            },
-            timeout=30,
-        )
-        r.raise_for_status()
-        return r.json()["content"][0]["text"].strip()
+    for attempt in range(max_tries):
+        try:
+            if use == "openai" and OPENAI_API_KEY:
+                r = requests.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
+                    json={
+                        "model": "gpt-4.1",
+                        "max_tokens": 900,
+                        "messages": [
+                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user",   "content": user_prompt},
+                        ],
+                    },
+                    timeout=30,
+                )
+                if r.status_code in (429, 529) and attempt < max_tries - 1:
+                    wait = base_delay * (2 ** attempt)
+                    print(f"    [OpenAI] {r.status_code} overloaded — retrying in {wait}s (attempt {attempt+1}/{max_tries})")
+                    _time.sleep(wait)
+                    continue
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"].strip()
 
-    elif use == "groq" and GROQ_API_KEY:
-        r = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-            json={
-                "model": "llama3-70b-8192",
-                "max_tokens": 900,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user",   "content": user_prompt},
-                ],
-            },
-            timeout=30,
-        )
-        r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"].strip()
+            elif use == "anthropic" and ANTHROPIC_API_KEY:
+                r = requests.post(
+                    "https://api.anthropic.com/v1/messages",
+                    headers={"x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                    json={
+                        "model": "claude-sonnet-4-6",
+                        "max_tokens": 900,
+                        "system": SYSTEM_PROMPT,
+                        "messages": [{"role": "user", "content": user_prompt}],
+                    },
+                    timeout=30,
+                )
+                if r.status_code in (429, 529) and attempt < max_tries - 1:
+                    wait = base_delay * (2 ** attempt)
+                    print(f"    [Claude] {r.status_code} overloaded — retrying in {wait}s (attempt {attempt+1}/{max_tries})")
+                    _time.sleep(wait)
+                    continue
+                r.raise_for_status()
+                return r.json()["content"][0]["text"].strip()
+
+            elif use == "groq" and GROQ_API_KEY:
+                r = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+                    json={
+                        "model": "llama3-70b-8192",
+                        "max_tokens": 900,
+                        "messages": [
+                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user",   "content": user_prompt},
+                        ],
+                    },
+                    timeout=30,
+                )
+                if r.status_code in (429, 529) and attempt < max_tries - 1:
+                    wait = base_delay * (2 ** attempt)
+                    print(f"    [Groq] {r.status_code} overloaded — retrying in {wait}s (attempt {attempt+1}/{max_tries})")
+                    _time.sleep(wait)
+                    continue
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"].strip()
+
+            return ""
+
+        except Exception as e:
+            if attempt < max_tries - 1:
+                wait = base_delay * (2 ** attempt)
+                print(f"    [{use}] Error: {e} — retrying in {wait}s (attempt {attempt+1}/{max_tries})")
+                _time.sleep(wait)
+            else:
+                raise
 
     return ""
 
