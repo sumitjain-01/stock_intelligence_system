@@ -10,10 +10,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # ── CONFIG ───────────────────────────────────
-AI_PROVIDER       = "openai"
-OPENAI_API_KEY    = os.getenv("OPENAI_API_KEY", "")
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
-GROQ_API_KEY      = os.getenv("GROQ_API_KEY", "")
+AI_PROVIDER    = "openai"
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+GROQ_API_KEY   = os.getenv("GROQ_API_KEY", "")
 
 # ── SYSTEM PROMPT ────────────────────────────
 SYSTEM_PROMPT = """You are a senior institutional equity analyst writing concise Telegram alerts for HNI investors.
@@ -200,15 +199,12 @@ def _fetch_article(url: str) -> str:
 
 def _call_ai(user_prompt: str, provider: str = None) -> str:
     """
-    Call the configured AI provider with exponential backoff retry.
+    Call OpenAI GPT-4.1 with exponential backoff retry.
     Retries up to 4 times on overload (529) or rate-limit (429) errors.
-    provider=None  → use AI_PROVIDER global (default)
-    provider="openai"    → force OpenAI GPT-4.1
-    provider="anthropic" → force Claude
     """
     import time as _time
 
-    use        = provider or AI_PROVIDER
+    use        = "openai"  # OpenAI only
     max_tries  = 4
     base_delay = 5   # seconds — doubles each retry: 5, 10, 20, 40
 
@@ -235,26 +231,6 @@ def _call_ai(user_prompt: str, provider: str = None) -> str:
                     continue
                 r.raise_for_status()
                 return r.json()["choices"][0]["message"]["content"].strip()
-
-            elif use == "anthropic" and ANTHROPIC_API_KEY:
-                r = requests.post(
-                    "https://api.anthropic.com/v1/messages",
-                    headers={"x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                    json={
-                        "model": "claude-sonnet-4-6",
-                        "max_tokens": 900,
-                        "system": SYSTEM_PROMPT,
-                        "messages": [{"role": "user", "content": user_prompt}],
-                    },
-                    timeout=30,
-                )
-                if r.status_code in (429, 529) and attempt < max_tries - 1:
-                    wait = base_delay * (2 ** attempt)
-                    print(f"    [Claude] {r.status_code} overloaded — retrying in {wait}s (attempt {attempt+1}/{max_tries})")
-                    _time.sleep(wait)
-                    continue
-                r.raise_for_status()
-                return r.json()["content"][0]["text"].strip()
 
             elif use == "groq" and GROQ_API_KEY:
                 r = requests.post(
@@ -299,7 +275,7 @@ def analyze_news(
     source:         str  = "",
     fetch_article:  bool = True,
     published_date: str  = "",
-    provider:       str  = None,   # None = use AI_PROVIDER global; "openai" or "anthropic" to force
+    provider:       str  = None,   # kept for compatibility — ignored, always uses OpenAI
 ) -> dict:
 
     article = _fetch_article(link) if fetch_article else ""

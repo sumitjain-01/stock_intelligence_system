@@ -23,9 +23,6 @@ CHAT_ID   = os.getenv("TELEGRAM_CHAT_ID",   "")
 # Tor runs locally on port 9050. socks5h = hostname resolved through proxy too.
 _TOR_PROXY = {"http": "socks5h://127.0.0.1:9050", "https": "socks5h://127.0.0.1:9050"}
 
-# ── Claude comparison bot (optional — leave blank to disable) ──────────────
-BOT_TOKEN_CLAUDE = os.getenv("TELEGRAM_BOT_TOKEN_CLAUDE", "")
-CHAT_ID_CLAUDE   = os.getenv("TELEGRAM_CHAT_ID_CLAUDE", CHAT_ID)   # defaults to same group
 
 # ── Discord channels ────────────────────────────────────────────────────────
 # Two dedicated channels: one for Indian stocks, one for global/international.
@@ -178,41 +175,3 @@ async def discord_only_international(text: str) -> bool:
     return _send_sync_discord(text, DISCORD_WEBHOOK_INTERNATIONAL)
 
 
-def _send_sync_claude(text: str) -> bool:
-    """Send via the Claude comparison bot. No-op if not configured."""
-    if not BOT_TOKEN_CLAUDE:
-        return False
-    payload = {
-        "chat_id":                  CHAT_ID_CLAUDE,
-        "text":                     text,
-        "disable_web_page_preview": True,
-        "parse_mode":               "HTML",
-    }
-    try:
-        resp   = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN_CLAUDE}/sendMessage",
-            data=payload,
-            proxies=_TOR_PROXY,
-            timeout=30,
-        )
-        result = resp.json()
-        if result.get("ok"):
-            return True
-        error = result.get("description", "")
-        if "parse" in error.lower() or "entity" in error.lower():
-            clean = re.sub(r"<[^>]+>", "", text)
-            clean = clean.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-            requests.post(
-                f"https://api.telegram.org/bot{BOT_TOKEN_CLAUDE}/sendMessage",
-                data={"chat_id": CHAT_ID_CLAUDE, "text": clean, "disable_web_page_preview": True},
-                timeout=15,
-            )
-        return False
-    except Exception as e:
-        print(f"[Telegram Claude] Exception: {e}")
-        return False
-
-
-async def send_message_claude(text: str) -> bool:
-    """Async wrapper for Claude bot sender."""
-    return _send_sync_claude(text)

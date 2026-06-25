@@ -54,7 +54,7 @@ from app.filters.story_dedup import is_same_story, record_sent_story
 from app.filters.freshness_filter import is_fresh
 
 from app.ai.news_analyzer import analyze_news, format_telegram_alert
-from app.ai.news_analyzer import OPENAI_API_KEY, ANTHROPIC_API_KEY
+from app.ai.news_analyzer import OPENAI_API_KEY
 from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
 
 from app.telegram.bot_sender import (
@@ -65,13 +65,6 @@ from app.telegram.bot_sender import (
 import pandas as pd
 import asyncio
 
-# ── A/B TEST: OpenAI vs Claude ─────────────────────────────────────────────
-# When BOTH API keys are present, every alert is refined by BOTH AIs and posted
-# twice (clearly labelled) to the same channels (Telegram + Discord) so the user
-# can compare quality side-by-side and later keep whichever wins.
-AB_TEST_ENABLED = bool(OPENAI_API_KEY and ANTHROPIC_API_KEY)
-OPENAI_LABEL    = "🤖 <b>OpenAI · GPT-4.1</b>\n"
-CLAUDE_LABEL    = "🟣 <b>Claude · Sonnet 4.6</b>\n"
 
 
 def _esc(t: str) -> str:
@@ -79,85 +72,34 @@ def _esc(t: str) -> str:
     return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-async def _send_ab_alert(*, stock_name, bse_code, price, change_pct,
-                         title, link, pdf_text, source, flag, fetch_article=False) -> bool:
+async def _send_alert(*, stock_name, bse_code, price, change_pct,
+                      title, link, pdf_text, source, flag, fetch_article=False) -> bool:
     """
-    Analyze the SAME news item with OpenAI and Claude INDEPENDENTLY and post each
-    result. Neither AI gatekeeps the other — a true head-to-head A/B test.
-
-      • Both find it relevant  → post both labelled alerts.
-      • They DISAGREE (one relevant, one not) → post the relevant one's alert AND a
-        one-line "<AI> · skipped — judged not relevant" note so the disagreement is visible.
-      • Both find it irrelevant → post nothing (stay silent — avoids noise).
-
-    Returns True if at least one real alert (not a skip-note) was sent.
-    fetch_article: True when there is no pdf_text (e.g. Google News) so each AI
-                   fetches the article body.
+    Analyze a news item with OpenAI and send the alert.
+    Returns True if the alert was sent, False if judged not relevant.
     """
-    def _analyze(provider):
-        try:
-            return analyze_news(
-                company_name=stock_name, news_title=title, link=link,
-                pdf_text=pdf_text, source=source,
-                fetch_article=fetch_article, provider=provider,
-            )
-        except Exception as e:
-            print(f"    {provider} (A/B) Error: {e}")
-            # Treat a hard error as a basic relevant alert so the item isn't lost
-            return {"not_relevant": False, "summary": f"📋 {title}", "error": str(e)}
-
-    def _fmt(summary):
-        return format_telegram_alert(
-            company_name=stock_name, bse_code=bse_code, price=price,
-            change_pct=change_pct, ai_summary=summary, source=source,
-            link=link, flag=flag,
-        )
-
-    # Route to the right Discord channel based on flag
     _send = send_india if flag == "🇮🇳" else send_international
 
-    # OpenAI (primary provider — always runs)
-    o    = _analyze("openai")
-    o_ok = bool(not o.get("not_relevant") and o.get("summary"))
+    try:
+        result = analyze_news(
+            company_name=stock_name, news_title=title, link=link,
+            pdf_text=pdf_text, source=source, fetch_article=fetch_article,
+        )
+    except Exception as e:
+        print(f"    AI Error: {e}")
+        result = {"not_relevant": False, "summary": f"📋 {title}", "error": str(e)}
 
-    # Single-provider mode (no Claude key): keep old behaviour
-    if not AB_TEST_ENABLED:
-        if o_ok:
-            await _send(_fmt(o["summary"]))
-            return True
+    if result.get("not_relevant") or not result.get("summary"):
         print(f"    ⏭️  Not relevant to {stock_name}: {title[:55]}")
         return False
 
-    # A/B mode — Claude runs independently
-    c    = _analyze("anthropic")
-    c_ok = bool(not c.get("not_relevant") and c.get("summary"))
-
-    skip_o = f"🤖 <b>OpenAI · skipped</b> — judged not relevant\n{_esc(title)[:170]}"
-    skip_c = f"🟣 <b>Claude · skipped</b> — judged not relevant\n{_esc(title)[:170]}"
-    sent   = False
-
-    # OpenAI alert, or a skip-note if it disagreed with a relevant Claude
-    if o_ok:
-        await _send(OPENAI_LABEL + _fmt(o["summary"]))
-        print("    🤖  OpenAI alert sent!")
-        sent = True
-    elif c_ok:
-        await _send(skip_o)
-        print("    🤖  OpenAI skipped (note sent)")
-
-    # Claude alert, or a skip-note if it disagreed with a relevant OpenAI
-    if c_ok:
-        await _send(CLAUDE_LABEL + _fmt(c["summary"]))
-        print("    🟣  Claude alert sent!")
-        sent = True
-    elif o_ok:
-        await _send(skip_c)
-        print("    🟣  Claude skipped (note sent)")
-
-    if not o_ok and not c_ok:
-        print(f"    ⏭️  Both AIs: not relevant — {title[:50]}")
-
-    return sent
+    message = format_telegram_alert(
+        company_name=stock_name, bse_code=bse_code, price=price,
+        change_pct=change_pct, ai_summary=result["summary"], source=source,
+        link=link, flag=flag,
+    )
+    await _send(message)
+    return True
 
 
 # ─────────────────────────────────────────────
@@ -447,7 +389,7 @@ async def run_pipeline():
 
             # ── AI analysis + alerts (OpenAI & Claude, independent) ──
             try:
-                sent = await _send_ab_alert(
+                sent = await _send_alert(
                     stock_name    = stock_name,
                     bse_code      = stock_bse_code,
                     price         = price_data["price"],
@@ -702,7 +644,7 @@ async def run_pipeline():
             print(f"    {'⭐' if is_vip else '✅'}  Processing: {title[:70]}")
 
             try:
-                sent = await _send_ab_alert(
+                sent = await _send_alert(
                     stock_name    = stock_name,
                     bse_code      = "",
                     price         = "N/A",
@@ -754,7 +696,7 @@ async def run_pipeline():
                 print(f"    SEC fetch error: {ex}")
 
             try:
-                sent = await _send_ab_alert(
+                sent = await _send_alert(
                     stock_name    = company,
                     bse_code      = ticker,
                     price         = "N/A",
