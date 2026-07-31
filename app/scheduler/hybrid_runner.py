@@ -15,6 +15,7 @@ import os
 import re
 import json
 import time
+from datetime import datetime as _dt
 from concurrent.futures import ThreadPoolExecutor
 
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -406,7 +407,7 @@ async def run_pipeline():
                     company_alerts_sent += 1
                     if is_results:
                         results_alert_sent = True
-                    print("    📲  Sent!")
+                    print(f"    📲  Sent! [{_dt.now().strftime('%Y-%m-%d %H:%M:%S')}]")
             except Exception as e:
                 print(f"    Telegram Error: {e}")
 
@@ -661,7 +662,7 @@ async def run_pipeline():
                     sent_this_stock += 1
                     # Store embedding so future same-story articles are suppressed
                     record_sent_story(stock_name, title)
-                    print("    📲  Sent!")
+                    print(f"    📲  Sent! [{_dt.now().strftime('%Y-%m-%d %H:%M:%S')}]")
             except Exception as e:
                 print(f"    Telegram Error: {e}")
 
