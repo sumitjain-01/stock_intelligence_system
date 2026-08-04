@@ -18,6 +18,7 @@ from app.fetchers.corporate_actions import fetch_corporate_actions, fetch_bse_fi
 from app.fetchers.rss_news import fetch_rss_news
 from app.fetchers.google_news import fetch_google_news
 from app.fetchers.global_movers import fetch_indian_movers, fetch_global_movers
+from app.fetchers.indices import fetch_indices, format_indices_block
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
 from app.ai.briefing_synthesizer import synthesize_briefing
@@ -111,16 +112,22 @@ async def send_indian_eod_briefing():
         print(f"  ⚠️  Movers fetch failed: {e}")
         movers = {}
 
+    try:
+        index_block = format_indices_block(fetch_indices())
+    except Exception as e:
+        print(f"  ⚠️  Index fetch failed: {e}")
+        index_block = ""
+
     if not stock_updates and not movers:
-        message = (
-            f"🇮🇳 <b>India Closing Brief</b> | {today}\n\n"
-            f"No significant updates today for your watchlist."
-        )
+        message = f"🇮🇳 <b>India Closing Brief</b> | {today}"
+        if index_block:
+            message += "\n\n" + index_block
+        message += "\n\nNo significant updates today for your watchlist."
     else:
         message = _build_brief(
             region="India", flag="🇮🇳", date_str=today,
             stock_updates=stock_updates, movers=movers,
-            title="India Closing Brief",
+            title="India Closing Brief", header_block=index_block,
             fallback_title="Indian Stocks — End of Day Briefing",
             fallback_footer="⏰ Next briefing: Tomorrow 6:00 PM IST",
         )
@@ -194,27 +201,30 @@ async def send_global_morning_briefing():
 
 def _build_brief(region: str, flag: str, date_str: str, stock_updates: dict,
                  movers: dict, fallback_title: str, fallback_footer: str,
-                 title: str = "") -> str:
+                 title: str = "", header_block: str = "") -> str:
     """
     Ask the synthesiser for a readable brief. If that fails for any reason,
     fall back to the old raw title listing so a briefing always goes out.
+
+    The title line and header_block (index closing levels) are composed here in
+    Python, not by the AI — those are exact figures and must not be paraphrased.
     """
+    head = f"{flag} <b>{title or fallback_title}</b> | {date_str}"
+    if header_block:
+        head += "\n\n" + header_block
+
     try:
         brief = synthesize_briefing(
             region=region, flag=flag, date_str=date_str,
             stock_updates=stock_updates, movers=movers, title=title,
         )
         if brief.strip():
-            return brief
+            return head + "\n\n" + brief.strip()
         print("  ⚠️  Synthesiser returned empty — using raw fallback")
     except Exception as e:
         print(f"  ⚠️  Briefing synthesis failed ({e}) — using raw fallback")
 
-    lines = [
-        f"{flag} <b>{fallback_title}</b>",
-        f"📅 {date_str}",
-        f"📊 {len(stock_updates)} stocks with updates\n",
-    ]
+    lines = [head, f"\n📊 {len(stock_updates)} stocks with updates"]
     for stock_name, updates in stock_updates.items():
         lines.append(f"\n<b>{escape_html(stock_name)}</b>")
         for item in updates[:3]:

@@ -26,10 +26,9 @@ MAX_TOKENS = 1800
 
 SYSTEM_PROMPT = """You are a senior equity analyst writing the closing brief that a busy HNI investor reads if they missed the entire trading day. They should finish it knowing what actually happened and what it means — not a list of headlines.
 
-OUTPUT FORMAT — follow exactly, using Telegram HTML (<b>bold</b> only, no markdown, no asterisks):
+OUTPUT FORMAT — follow exactly, using Telegram HTML (<b>bold</b> only, no markdown, no asterisks).
 
-{FLAG} <b>{TITLE}</b> | {DATE}
-<b>Market:</b> [Bullish / Neutral / Bearish] — [6-12 word reason grounded in the movers/data given]
+Do NOT write a title line, a date, or any index/market-level summary — the caller adds a header with exact index closing levels above your text. Your output starts directly at the first section heading below. Never mention Nifty, Bank Nifty, Sensex, midcap/smallcap index levels or overall market direction; you are not given that data.
 
 🔥 <b>Key Movers</b>
 • <b>Stock</b> (+X.X%): What happened in one line and why it matters.
@@ -56,7 +55,6 @@ RULES:
 - Merge multiple filings from the same company into ONE bullet.
 - Prioritise ruthlessly: results, orders, M&A, capex, management change, regulatory action, dividends matter. Newspaper publications, LODR compliance notices, and routine intimations are noise — drop them unless nothing else exists.
 - Cap Key Movers at 6 bullets and Corporate Updates at 8. Pick the most consequential.
-- The Market line is your read of the watchlist movers given, not the broad index unless index data is provided.
 - Keep the whole brief under 2500 characters. Tight, confident, no hedging, no filler adjectives.
 - Plain factual tone. No investment advice, no "buy/sell" calls."""
 
