@@ -28,17 +28,31 @@ INDICES = [
     ("Smallcap 100",   "^CNXSC"),
 ]
 
+# Global brief header. Crude, gold and the dollar are included because the
+# global watchlist is dominated by energy, metals and mining names — they
+# explain more of an overnight move than the equity indices alone.
+GLOBAL_INDICES = [
+    ("S&P 500",       "^GSPC"),
+    ("Nasdaq",        "^IXIC"),
+    ("Brent Crude",   "BZ=F"),
+    ("Gold",          "GC=F"),
+    ("Dollar Index",  "DX-Y.NYB"),
+]
 
-def fetch_indices(tries: int = 2) -> list:
+
+def fetch_indices(tries: int = 2, symbols: list = None) -> list:
     """
     Returns [{name, price, change_pct, change}] for each index that resolved.
     Indices that fail are omitted rather than shown with a placeholder.
+
+    symbols: defaults to the Indian INDICES; pass GLOBAL_INDICES for the
+             morning global brief.
     """
     session = requests.Session()
     session.headers.update(YH_HEADERS)
     out = []
 
-    for name, sym in INDICES:
+    for name, sym in (symbols or INDICES):
         for attempt in range(tries):
             try:
                 r = session.get(YAHOO_CHART.format(sym), timeout=15)

@@ -18,7 +18,7 @@ from app.fetchers.corporate_actions import fetch_corporate_actions, fetch_bse_fi
 from app.fetchers.rss_news import fetch_rss_news
 from app.fetchers.google_news import fetch_google_news
 from app.fetchers.global_movers import fetch_indian_movers, fetch_global_movers
-from app.fetchers.indices import fetch_indices, format_indices_block
+from app.fetchers.indices import fetch_indices, format_indices_block, GLOBAL_INDICES
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
 from app.ai.briefing_synthesizer import synthesize_briefing
@@ -196,16 +196,22 @@ async def send_global_morning_briefing():
         print(f"  ⚠️  Movers fetch failed: {e}")
         movers = {}
 
+    try:
+        index_block = format_indices_block(fetch_indices(symbols=GLOBAL_INDICES))
+    except Exception as e:
+        print(f"  ⚠️  Global index fetch failed: {e}")
+        index_block = ""
+
     if not stock_updates and not movers:
-        message = (
-            f"🌍 <b>Global Overnight Brief</b> | {today}\n\n"
-            f"No significant overnight news for your watchlist."
-        )
+        message = f"🌍 <b>Global Overnight Brief</b> | {today}"
+        if index_block:
+            message += "\n\n" + index_block
+        message += "\n\nNo significant overnight news for your watchlist."
     else:
         message = _build_brief(
             region="Global markets, overnight session", flag="🌍", date_str=today,
             stock_updates=stock_updates, movers=movers,
-            title="Global Overnight Brief",
+            title="Global Overnight Brief", header_block=index_block,
             fallback_title="Global Stocks — Morning Briefing",
             fallback_footer="⏰ Next briefing: Tomorrow 7:30 AM IST",
         )
