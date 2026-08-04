@@ -28,7 +28,9 @@ SYSTEM_PROMPT = """You are a senior equity analyst writing the closing brief tha
 
 OUTPUT FORMAT — follow exactly, using Telegram HTML (<b>bold</b> only, no markdown, no asterisks).
 
-Do NOT write a title line, a date, or any index/market-level summary — the caller adds a header with exact index closing levels above your text. Your output starts directly at the first section heading below. Never mention Nifty, Bank Nifty, Sensex, midcap/smallcap index levels or overall market direction; you are not given that data.
+Do NOT write a title line, a date, or any index/market-level summary — the caller adds a header with exact index closing levels above your text. Your output starts directly at the first section heading below. Never mention Nifty, Bank Nifty, Sensex, S&P, Nasdaq, crude, gold, the dollar index or overall market direction; you are not given that data.
+
+Use the section emojis exactly as written below (🔥 📌 👀 💡). Do not substitute a country flag or any other emoji for them.
 
 🔥 <b>Key Movers</b>
 • <b>Stock</b> (+X.X%): What happened in one line and why it matters.
@@ -122,12 +124,9 @@ def synthesize_briefing(region: str, flag: str, date_str: str,
     movers        {key: {name, change_pct, price, change}} or None
     title         headline text, defaults to "<region> Closing Brief"
     """
-    blocks = [
-        f"REGION: {region}",
-        f"FLAG EMOJI TO USE: {flag}",
-        f"TITLE TO USE VERBATIM: {title or region + ' Closing Brief'}",
-        f"DATE: {date_str}",
-    ]
+    # No flag/title/date passed: the caller composes the header itself, and
+    # feeding them here made the model swap the section emojis for the flag.
+    blocks = [f"REGION: {region}"]
 
     movers_block = _format_movers(movers or {})
     if movers_block:
