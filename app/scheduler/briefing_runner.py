@@ -55,7 +55,12 @@ async def send_indian_eod_briefing():
 
     watchlist_bse_codes = [str(s["BSE Code"]).strip() for s in INDIAN_WATCHLIST]
 
-    filings   = fetch_bse_filings(watchlist_bse_codes=watchlist_bse_codes, pages=5)
+    # BSE publishes ~1500 filings on a busy day at 50/page, so the EOD brief
+    # must page deep — 5 pages only saw the last ~15 minutes of the day and
+    # missed watchlist results entirely.
+    bse_stats = {}
+    filings   = fetch_bse_filings(watchlist_bse_codes=watchlist_bse_codes,
+                                  pages=40, stats=bse_stats)
     corp_acts = fetch_corporate_actions(watchlist_bse_codes=watchlist_bse_codes)
     results   = fetch_bse_financial_results(watchlist_bse_codes=watchlist_bse_codes)
     rss_items = fetch_rss_news()
@@ -119,6 +124,13 @@ async def send_indian_eod_briefing():
             fallback_title="Indian Stocks — End of Day Briefing",
             fallback_footer="⏰ Next briefing: Tomorrow 6:00 PM IST",
         )
+        # Be honest when BSE throttled us — a thin brief should not read as a quiet day
+        if bse_stats and not bse_stats.get("complete"):
+            message += (
+                f"\n\n⚠️ <i>BSE filings data was incomplete today "
+                f"({bse_stats.get('rows_seen',0)} of {bse_stats.get('total_available','?')} "
+                f"filings retrieved) — some corporate updates may be missing.</i>"
+            )
 
     await _send_long_message(message)
     print("✅ Indian EOD Briefing sent!")
