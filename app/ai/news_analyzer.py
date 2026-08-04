@@ -5,7 +5,6 @@ news_analyzer.py
 import os
 import re
 import json as _json
-import unicodedata
 import requests
 from dotenv import load_dotenv
 
@@ -292,16 +291,12 @@ def analyze_news(
 
     pub_line = f"Published: {published_date}\n" if published_date else ""
 
-    def _safe(text: str) -> str:
-        normalized = unicodedata.normalize("NFKD", text or "")
-        return normalized.encode("ascii", errors="replace").decode("ascii")
-
     user_prompt = (
-        f"Company: {_safe(company_name)}\n"
-        f"Source: {_safe(source)}\n"
+        f"Company: {company_name}\n"
+        f"Source: {source}\n"
         f"{pub_line}"
-        f"Headline: {_safe(news_title)}"
-        f"{_safe(content)}"
+        f"Headline: {news_title}"
+        f"{content}"
     )
 
     raw   = ""

@@ -30,7 +30,6 @@ import time
 import math
 import re
 import os.path
-import unicodedata
 
 STORY_FILE      = "data/story_embeddings.json"
 WINDOW_HOURS    = 22   # how long to remember a sent story (resets past market day)
@@ -38,10 +37,6 @@ THRESHOLD       = 0.82  # cosine similarity above this = same story
 
 
 # ── Embedding API ─────────────────────────────────────────────────────────────
-
-def _safe(text: str) -> str:
-    normalized = unicodedata.normalize("NFKD", text or "")
-    return normalized.encode("ascii", errors="replace").decode("ascii")
 
 def _get_embedding(text: str) -> list:
     """Call OpenAI text-embedding-3-small. Returns float list or raises."""
@@ -52,7 +47,7 @@ def _get_embedding(text: str) -> list:
     client = OpenAI(api_key=api_key)
     resp = client.embeddings.create(
         model="text-embedding-3-small",
-        input=_safe(text)[:512],
+        input=text[:512],
     )
     return resp.data[0].embedding
 
