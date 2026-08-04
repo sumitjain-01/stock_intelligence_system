@@ -17,9 +17,10 @@ from app.fetchers.bse_filings import fetch_bse_filings
 from app.fetchers.corporate_actions import fetch_corporate_actions, fetch_bse_financial_results
 from app.fetchers.rss_news import fetch_rss_news
 from app.fetchers.google_news import fetch_google_news
+from app.fetchers.global_movers import fetch_indian_movers, fetch_global_movers
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
-from app.ai.news_analyzer import analyze_news
+from app.ai.briefing_synthesizer import synthesize_briefing
 from app.telegram.bot_sender import send_message
 
 
@@ -98,31 +99,25 @@ async def send_indian_eod_briefing():
 
     today = datetime.now().strftime("%d %b %Y")
 
-    if not stock_updates:
+    # Price moves give the brief its "Key Movers" section and market tone
+    try:
+        movers = fetch_indian_movers(INDIAN_WATCHLIST, threshold_pct=3.0)
+    except Exception as e:
+        print(f"  ⚠️  Movers fetch failed: {e}")
+        movers = {}
+
+    if not stock_updates and not movers:
         message = (
-            f"🇮🇳 <b>Indian Stocks — End of Day Briefing</b>\n"
-            f"📅 {today}\n\n"
+            f"🇮🇳 <b>India Closing Brief</b> | {today}\n\n"
             f"No significant updates today for your watchlist."
         )
     else:
-        lines = [
-            f"🇮🇳 <b>Indian Stocks — End of Day Briefing</b>",
-            f"📅 {today}",
-            f"📊 {len(stock_updates)} stocks with updates\n",
-        ]
-
-        for stock_name, updates in stock_updates.items():
-            lines.append(f"\n<b>{escape_html(stock_name)}</b>")
-            for emoji, title, link in updates[:3]:
-                clean = escape_html(title[:100])
-                if link:
-                    lines.append(f"  {emoji} <a href='{link}'>{clean}</a>")
-                else:
-                    lines.append(f"  {emoji} {clean}")
-
-        lines.append(f"\n{'─'*30}")
-        lines.append("⏰ Next briefing: Tomorrow 6:00 PM IST")
-        message = "\n".join(lines)
+        message = _build_brief(
+            region="India", flag="🇮🇳", date_str=today,
+            stock_updates=stock_updates, movers=movers,
+            fallback_title="Indian Stocks — End of Day Briefing",
+            fallback_footer="⏰ Next briefing: Tomorrow 6:00 PM IST",
+        )
 
     await _send_long_message(message)
     print("✅ Indian EOD Briefing sent!")
@@ -153,36 +148,68 @@ async def send_global_morning_briefing():
                 updates.append((title, link))
 
         if updates:
-            stock_updates[stock] = updates
+            # normalise to the (emoji, title, link) shape the builder expects
+            stock_updates[stock] = [("📰", t, l) for t, l in updates]
 
-    if not stock_updates:
+    try:
+        movers = fetch_global_movers(global_df.to_dict("records"), threshold_pct=3.0)
+    except Exception as e:
+        print(f"  ⚠️  Movers fetch failed: {e}")
+        movers = {}
+
+    if not stock_updates and not movers:
         message = (
-            f"🌍 <b>Global Stocks — Morning Briefing</b>\n"
-            f"📅 {today}\n\n"
+            f"🌍 <b>Global Overnight Brief</b> | {today}\n\n"
             f"No significant overnight news for your watchlist."
         )
     else:
-        lines = [
-            f"🌍 <b>Global Stocks — Morning Briefing</b>",
-            f"📅 {today}",
-            f"📊 {len(stock_updates)} stocks with overnight news\n",
-        ]
-
-        for stock_name, updates in stock_updates.items():
-            lines.append(f"\n<b>{escape_html(stock_name)}</b>")
-            for title, link in updates[:2]:
-                clean = escape_html(title[:100])
-                if link:
-                    lines.append(f"  📰 <a href='{link}'>{clean}</a>")
-                else:
-                    lines.append(f"  📰 {clean}")
-
-        lines.append(f"\n{'─'*30}")
-        lines.append("⏰ Next briefing: Tomorrow 7:30 AM IST")
-        message = "\n".join(lines)
+        message = _build_brief(
+            region="Global (overnight)", flag="🌍", date_str=today,
+            stock_updates=stock_updates, movers=movers,
+            fallback_title="Global Stocks — Morning Briefing",
+            fallback_footer="⏰ Next briefing: Tomorrow 7:30 AM IST",
+        )
 
     await _send_long_message(message)
     print("✅ Global Morning Briefing sent!")
+
+
+# ─────────────────────────────────────────────
+#  BRIEF BUILDER — AI digest, raw list as fallback
+# ─────────────────────────────────────────────
+
+def _build_brief(region: str, flag: str, date_str: str, stock_updates: dict,
+                 movers: dict, fallback_title: str, fallback_footer: str) -> str:
+    """
+    Ask the synthesiser for a readable brief. If that fails for any reason,
+    fall back to the old raw title listing so a briefing always goes out.
+    """
+    try:
+        brief = synthesize_briefing(
+            region=region, flag=flag, date_str=date_str,
+            stock_updates=stock_updates, movers=movers,
+        )
+        if brief.strip():
+            return brief
+        print("  ⚠️  Synthesiser returned empty — using raw fallback")
+    except Exception as e:
+        print(f"  ⚠️  Briefing synthesis failed ({e}) — using raw fallback")
+
+    lines = [
+        f"{flag} <b>{fallback_title}</b>",
+        f"📅 {date_str}",
+        f"📊 {len(stock_updates)} stocks with updates\n",
+    ]
+    for stock_name, updates in stock_updates.items():
+        lines.append(f"\n<b>{escape_html(stock_name)}</b>")
+        for item in updates[:3]:
+            emoji, title, link = item
+            clean = escape_html(title[:100])
+            lines.append(f"  {emoji} <a href='{link}'>{clean}</a>" if link
+                         else f"  {emoji} {clean}")
+    lines.append(f"\n{'─'*30}")
+    lines.append(fallback_footer)
+    return "\n".join(lines)
 
 
 # ─────────────────────────────────────────────
