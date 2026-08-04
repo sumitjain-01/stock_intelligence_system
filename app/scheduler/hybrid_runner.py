@@ -57,6 +57,7 @@ from app.filters.freshness_filter import is_fresh
 from app.ai.news_analyzer import analyze_news, format_telegram_alert
 from app.ai.news_analyzer import OPENAI_API_KEY
 from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
+from app.store.sent_alerts import record_alert
 
 from app.telegram.bot_sender import (
     send_message, send_india, send_international,
@@ -100,6 +101,13 @@ async def _send_alert(*, stock_name, bse_code, price, change_pct,
         link=link, flag=flag,
     )
     await _send(message)
+
+    # Feeds the end-of-day brief — see app/store/sent_alerts.py
+    record_alert(
+        stock_name=stock_name, title=title, summary=result["summary"],
+        source=source, link=link, price=str(price), change_pct=str(change_pct),
+        region="IN" if flag == "🇮🇳" else "GLOBAL",
+    )
     return True
 
 

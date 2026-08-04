@@ -22,6 +22,7 @@ from app.fetchers.indices import fetch_indices, format_indices_block
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
 from app.ai.briefing_synthesizer import synthesize_briefing
+from app.store.sent_alerts import get_todays_alerts, as_stock_updates
 from app.telegram.bot_sender import send_message
 
 
@@ -56,52 +57,62 @@ async def send_indian_eod_briefing():
 
     watchlist_bse_codes = [str(s["BSE Code"]).strip() for s in INDIAN_WATCHLIST]
 
-    # BSE publishes ~1500 filings on a busy day at 50/page, so the EOD brief
-    # must page deep — 5 pages only saw the last ~15 minutes of the day and
-    # missed watchlist results entirely.
+    # Prefer the day's own alerts: the bot already fetched, analysed and sent
+    # this material, so reusing it is free and immune to a source going down
+    # later in the day (BSE rate-limits this server). Only fall back to
+    # re-fetching if nothing was recorded — e.g. first run after deploy.
+    todays_alerts = get_todays_alerts(region="IN")
     bse_stats = {}
-    filings   = fetch_bse_filings(watchlist_bse_codes=watchlist_bse_codes,
-                                  pages=40, stats=bse_stats)
-    corp_acts = fetch_corporate_actions(watchlist_bse_codes=watchlist_bse_codes)
-    results   = fetch_bse_financial_results(watchlist_bse_codes=watchlist_bse_codes)
-    rss_items = fetch_rss_news()
 
-    stock_updates = {}
+    if todays_alerts:
+        print(f"  ♻️  Reusing {len(todays_alerts)} alerts already sent today")
+        stock_updates = as_stock_updates(todays_alerts)
+    else:
+        print("  ⚠️  No alerts recorded today — falling back to re-fetching sources")
+        # BSE publishes ~1500 filings on a busy day at 50/page, so a re-fetch
+        # must page deep; 5 pages only saw the last few minutes of the day.
+        filings   = fetch_bse_filings(watchlist_bse_codes=watchlist_bse_codes,
+                                      pages=40, stats=bse_stats)
+        corp_acts = fetch_corporate_actions(watchlist_bse_codes=watchlist_bse_codes)
+        results   = fetch_bse_financial_results(watchlist_bse_codes=watchlist_bse_codes)
+        rss_items = fetch_rss_news()
 
-    for stock in INDIAN_WATCHLIST:
-        name     = stock["name"]
-        bse_code = str(stock["BSE Code"]).strip()
-        _raw_sym = stock.get("symbol", "")
-        symbol   = "" if pd.isna(_raw_sym) else str(_raw_sym).strip().upper()
-        updates  = []
+        stock_updates = {}
 
-        for f in filings:
-            if str(f.get("bse_code","")).strip() == bse_code:
-                if is_high_signal(f["title"]):
-                    updates.append(("📋", f["title"], f.get("link","")))
+        for stock in INDIAN_WATCHLIST:
+            name     = stock["name"]
+            bse_code = str(stock["BSE Code"]).strip()
+            _raw_sym = stock.get("symbol", "")
+            symbol   = "" if pd.isna(_raw_sym) else str(_raw_sym).strip().upper()
+            updates  = []
 
-        for a in corp_acts:
-            if str(a.get("bse_code","")).strip() == bse_code:
-                updates.append(("🎯", a["title"], a.get("link","")))
+            for f in filings:
+                if str(f.get("bse_code","")).strip() == bse_code:
+                    if is_high_signal(f["title"]):
+                        updates.append(("📋", f["title"], f.get("link","")))
 
-        for r in results:
-            if str(r.get("bse_code","")).strip() == bse_code:
-                updates.append(("📈", r["title"], r.get("link","")))
+            for a in corp_acts:
+                if str(a.get("bse_code","")).strip() == bse_code:
+                    updates.append(("🎯", a["title"], a.get("link","")))
 
-        for rss in rss_items:
-            t = rss["title"].upper()
-            symbol_match = bool(
-                symbol
-                and len(symbol) >= 5
-                and re.search(r'\b' + re.escape(symbol) + r'\b', t)
-            )
-            name_match = name.upper() in t
-            if symbol_match or name_match:
-                if is_high_signal(rss["title"]):
-                    updates.append(("📰", rss["title"], rss.get("link","")))
+            for r in results:
+                if str(r.get("bse_code","")).strip() == bse_code:
+                    updates.append(("📈", r["title"], r.get("link","")))
 
-        if updates:
-            stock_updates[name] = updates
+            for rss in rss_items:
+                t = rss["title"].upper()
+                symbol_match = bool(
+                    symbol
+                    and len(symbol) >= 5
+                    and re.search(r'\b' + re.escape(symbol) + r'\b', t)
+                )
+                name_match = name.upper() in t
+                if symbol_match or name_match:
+                    if is_high_signal(rss["title"]):
+                        updates.append(("📰", rss["title"], rss.get("link","")))
+
+            if updates:
+                stock_updates[name] = updates
 
     today = datetime.now().strftime("%d %b %Y")
 
@@ -151,25 +162,33 @@ async def send_global_morning_briefing():
     print("\n🌍 Generating Global Morning Briefing...")
 
     today        = datetime.now().strftime("%d %b %Y")
-    stock_updates = {}
 
-    for stock in GLOBAL_WATCHLIST:
-        try:
-            articles = fetch_google_news(stock)
-        except Exception as e:
-            print(f"  Error {stock}: {e}")
-            continue
+    # Same reuse-first approach as the Indian brief — see send_indian_eod_briefing
+    todays_alerts = get_todays_alerts(region="GLOBAL")
 
-        updates = []
-        for article in articles[:5]:
-            title = article["title"]
-            link  = article.get("link", "")
-            if is_high_signal(title) and not is_duplicate(title):
-                updates.append((title, link))
+    if todays_alerts:
+        print(f"  ♻️  Reusing {len(todays_alerts)} global alerts already sent today")
+        stock_updates = as_stock_updates(todays_alerts)
+    else:
+        print("  ⚠️  No global alerts recorded today — re-fetching Google News")
+        stock_updates = {}
+        for stock in GLOBAL_WATCHLIST:
+            try:
+                articles = fetch_google_news(stock)
+            except Exception as e:
+                print(f"  Error {stock}: {e}")
+                continue
 
-        if updates:
-            # normalise to the (emoji, title, link) shape the builder expects
-            stock_updates[stock] = [("📰", t, l) for t, l in updates]
+            updates = []
+            for article in articles[:5]:
+                title = article["title"]
+                link  = article.get("link", "")
+                if is_high_signal(title) and not is_duplicate(title):
+                    updates.append((title, link))
+
+            if updates:
+                # normalise to the (emoji, title, link) shape the builder expects
+                stock_updates[stock] = [("📰", t, l) for t, l in updates]
 
     try:
         movers = fetch_global_movers(global_df.to_dict("records"), threshold_pct=3.0)
