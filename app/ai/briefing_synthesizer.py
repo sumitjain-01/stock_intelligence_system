@@ -28,7 +28,7 @@ SYSTEM_PROMPT = """You are a senior equity analyst writing the closing brief tha
 
 OUTPUT FORMAT — follow exactly, using Telegram HTML (<b>bold</b> only, no markdown, no asterisks):
 
-{FLAG} <b>{REGION} Closing Brief</b> | {DATE}
+{FLAG} <b>{TITLE}</b> | {DATE}
 <b>Market:</b> [Bullish / Neutral / Bearish] — [6-12 word reason grounded in the movers/data given]
 
 🔥 <b>Key Movers</b>
@@ -113,7 +113,7 @@ def _format_updates(stock_updates: dict) -> str:
 
 def synthesize_briefing(region: str, flag: str, date_str: str,
                         stock_updates: dict, movers: dict = None,
-                        extra_context: str = "") -> str:
+                        extra_context: str = "", title: str = "") -> str:
     """
     Returns a synthesised HTML brief, or raises if the AI call fails.
 
@@ -122,10 +122,12 @@ def synthesize_briefing(region: str, flag: str, date_str: str,
     date_str      e.g. "29 Jul 2026"
     stock_updates {stock_name: [(emoji, title, link), ...]}
     movers        {key: {name, change_pct, price, change}} or None
+    title         headline text, defaults to "<region> Closing Brief"
     """
     blocks = [
         f"REGION: {region}",
         f"FLAG EMOJI TO USE: {flag}",
+        f"TITLE TO USE VERBATIM: {title or region + ' Closing Brief'}",
         f"DATE: {date_str}",
     ]
 

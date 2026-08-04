@@ -115,6 +115,7 @@ async def send_indian_eod_briefing():
         message = _build_brief(
             region="India", flag="🇮🇳", date_str=today,
             stock_updates=stock_updates, movers=movers,
+            title="India Closing Brief",
             fallback_title="Indian Stocks — End of Day Briefing",
             fallback_footer="⏰ Next briefing: Tomorrow 6:00 PM IST",
         )
@@ -164,8 +165,9 @@ async def send_global_morning_briefing():
         )
     else:
         message = _build_brief(
-            region="Global (overnight)", flag="🌍", date_str=today,
+            region="Global markets, overnight session", flag="🌍", date_str=today,
             stock_updates=stock_updates, movers=movers,
+            title="Global Overnight Brief",
             fallback_title="Global Stocks — Morning Briefing",
             fallback_footer="⏰ Next briefing: Tomorrow 7:30 AM IST",
         )
@@ -179,7 +181,8 @@ async def send_global_morning_briefing():
 # ─────────────────────────────────────────────
 
 def _build_brief(region: str, flag: str, date_str: str, stock_updates: dict,
-                 movers: dict, fallback_title: str, fallback_footer: str) -> str:
+                 movers: dict, fallback_title: str, fallback_footer: str,
+                 title: str = "") -> str:
     """
     Ask the synthesiser for a readable brief. If that fails for any reason,
     fall back to the old raw title listing so a briefing always goes out.
@@ -187,7 +190,7 @@ def _build_brief(region: str, flag: str, date_str: str, stock_updates: dict,
     try:
         brief = synthesize_briefing(
             region=region, flag=flag, date_str=date_str,
-            stock_updates=stock_updates, movers=movers,
+            stock_updates=stock_updates, movers=movers, title=title,
         )
         if brief.strip():
             return brief
