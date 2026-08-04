@@ -40,15 +40,18 @@ OUTPUT FORMAT — follow exactly, using Telegram HTML (<b>bold</b> only, no mark
 • <b>Stock</b>: Short meaningful summary.
 
 👀 <b>Watch Tomorrow</b>
-• [Result / order win / board meeting / sector event, each with the stock name]
+• Stock — the scheduled result / board meeting / event, only if the input actually names one
 
 💡 <b>Takeaway:</b> The single most important thing to remember from today.
+
+Sections in square brackets above describe what to write — never reproduce the brackets or their wording in your output.
 
 RULES:
 - Write for someone who read nothing all day. Every bullet must carry information, never just restate a filing title. "Announcement under Regulation 30 (LODR)" tells the reader nothing — say what the announcement WAS. If the title genuinely doesn't reveal the content, describe the category plainly ("board meeting outcome — results approved") and move on.
 - NEVER invent numbers, prices, percentages, dates or outcomes. Use only what is in the input. If revenue/profit figures are not given, do not state any.
 - Percentages in Key Movers must come from the price data provided. If no price data is given, omit the Key Movers section entirely rather than guessing.
-- Skip any section that has no real content — do not print empty headings or filler like "no updates".
+- If a section has no real content, OMIT THE ENTIRE SECTION — heading and all. Never print a heading with a placeholder bullet such as "[No major events]", "None today", "N/A" or square-bracket instructions. A missing section is correct; an empty one is a bug.
+- Do not assert cause and effect that the input does not state. If a stock moved and a filing exists, you may place them side by side ("rose 5.4%; reported Q1 results today") but do not claim one caused the other with words like "after", "on the back of", "driven by", or "signalling" unless the input says so.
 - Merge multiple filings from the same company into ONE bullet.
 - Prioritise ruthlessly: results, orders, M&A, capex, management change, regulatory action, dividends matter. Newspaper publications, LODR compliance notices, and routine intimations are noise — drop them unless nothing else exists.
 - Cap Key Movers at 6 bullets and Corporate Updates at 8. Pick the most consequential.
