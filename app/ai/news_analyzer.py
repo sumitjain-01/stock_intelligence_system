@@ -4,6 +4,7 @@ news_analyzer.py
 
 import os
 import re
+import json as _json
 import requests
 from dotenv import load_dotenv
 
@@ -213,15 +214,15 @@ def _call_ai(user_prompt: str, provider: str = None) -> str:
             if use == "openai" and OPENAI_API_KEY:
                 r = requests.post(
                     "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
-                    json={
+                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json; charset=utf-8"},
+                    data=_json.dumps({
                         "model": "gpt-4.1",
                         "max_tokens": 900,
                         "messages": [
                             {"role": "system", "content": SYSTEM_PROMPT},
                             {"role": "user",   "content": user_prompt},
                         ],
-                    },
+                    }, ensure_ascii=False).encode("utf-8"),
                     timeout=30,
                 )
                 if r.status_code in (429, 529) and attempt < max_tries - 1:
@@ -235,15 +236,15 @@ def _call_ai(user_prompt: str, provider: str = None) -> str:
             elif use == "groq" and GROQ_API_KEY:
                 r = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-                    json={
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json; charset=utf-8"},
+                    data=_json.dumps({
                         "model": "llama3-70b-8192",
                         "max_tokens": 900,
                         "messages": [
                             {"role": "system", "content": SYSTEM_PROMPT},
                             {"role": "user",   "content": user_prompt},
                         ],
-                    },
+                    }, ensure_ascii=False).encode("utf-8"),
                     timeout=30,
                 )
                 if r.status_code in (429, 529) and attempt < max_tries - 1:
