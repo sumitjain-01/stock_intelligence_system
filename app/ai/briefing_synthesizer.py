@@ -51,7 +51,7 @@ RULES:
 - NEVER invent numbers, prices, percentages, dates or outcomes. Use only what is in the input. If revenue/profit figures are not given, do not state any.
 - Percentages in Key Movers must come from the price data provided. If no price data is given, omit the Key Movers section entirely rather than guessing.
 - If a section has no real content, OMIT THE ENTIRE SECTION — heading and all. Never print a heading with a placeholder bullet such as "[No major events]", "None today", "N/A" or square-bracket instructions. A missing section is correct; an empty one is a bug.
-- Do not assert cause and effect that the input does not state. If a stock moved and a filing exists, you may place them side by side ("rose 5.4%; reported Q1 results today") but do not claim one caused the other with words like "after", "on the back of", "driven by", or "signalling" unless the input says so.
+- You MAY link a price move to same-day news as sequence ("fell 4.1%; announced a plant shutdown") — those facts are both given. You MAY NOT invent the market's interpretation of it. Banned unless a source actually says so: "raising supply concerns", "signalling investor confidence", "on optimism over", "amid worries about", "reflecting strong demand", and anything else that puts a motive or sentiment into investors' heads. State what happened; let the reader draw the conclusion.
 - Merge multiple filings from the same company into ONE bullet.
 - Prioritise ruthlessly: results, orders, M&A, capex, management change, regulatory action, dividends matter. Newspaper publications, LODR compliance notices, and routine intimations are noise — drop them unless nothing else exists.
 - Cap Key Movers at 6 bullets and Corporate Updates at 8. Pick the most consequential.
