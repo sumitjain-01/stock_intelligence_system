@@ -98,10 +98,19 @@ def _fetch_page(session, params, page, tries=3):
                     total = int(data.get("Table1", [{}])[0].get("ROWCNT", 0) or 0)
                 except Exception:
                     pass
-                if rows:
+
+                # BSE blocks cloud IPs by returning HTTP 200 with a content-free
+                # stub — typically one row with no NEWSSUB and no ROWCNT — rather
+                # than an error. Treat that as a failure, not as "no filings",
+                # otherwise a blocked fetch is indistinguishable from a quiet day.
+                if rows and not any(str(x.get("NEWSSUB", "")).strip() for x in rows):
+                    print(f"[BSE Filings] Page {page}: stub response, {len(rows)} empty row(s) "
+                          f"(attempt {attempt+1}/{tries}) — IP likely blocked")
+                elif rows:
                     return rows, total, session
-                print(f"[BSE Filings] Page {page}: empty response "
-                      f"(attempt {attempt+1}/{tries}) — likely throttled")
+                else:
+                    print(f"[BSE Filings] Page {page}: empty response "
+                          f"(attempt {attempt+1}/{tries}) — likely throttled")
         except Exception as e:
             print(f"[BSE Filings] Page {page}: {type(e).__name__} (attempt {attempt+1}/{tries})")
 
