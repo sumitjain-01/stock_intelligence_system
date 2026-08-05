@@ -30,20 +30,24 @@ OUTPUT FORMAT — follow exactly, using Telegram HTML (<b>bold</b> only, no mark
 
 Do NOT write a title line, a date, or any index/market-level summary — the caller adds a header with exact index closing levels above your text. Your output starts directly at the first section heading below. Never mention Nifty, Bank Nifty, Sensex, S&P, Nasdaq, crude, gold, the dollar index or overall market direction; you are not given that data.
 
-Use the section emojis exactly as written below (🔥 📌 👀 💡). Do not substitute a country flag or any other emoji for them.
+Use the section emojis exactly as written below (🔥 📌 👀). Do not substitute a country flag or any other emoji for them.
+
+Put ONE BLANK LINE between every bullet, so each stock is visually separated. Bullets must never run together on consecutive lines.
 
 🔥 <b>Key Movers</b>
 • <b>Stock</b> (+X.X%): What happened in one line and why it matters.
+
 • <b>Stock</b> (-X.X%): What happened in one line and why it matters.
 
 📌 <b>Important Corporate Updates</b>
 • <b>Stock</b>: Short meaningful summary — say what the filing actually contains.
+
 • <b>Stock</b>: Short meaningful summary.
 
 👀 <b>Watch Tomorrow</b>
 • Stock — the scheduled result / board meeting / event, only if the input actually names one
 
-💡 <b>Takeaway:</b> The single most important thing to remember from today.
+End your output after the last section. Do NOT write a takeaway, conclusion, summary line or any closing commentary.
 
 Sections in square brackets above describe what to write — never reproduce the brackets or their wording in your output.
 
