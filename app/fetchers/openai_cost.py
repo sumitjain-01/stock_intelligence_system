@@ -24,6 +24,15 @@ import json
 import requests
 from datetime import datetime, timezone, timedelta
 
+# Loaded here rather than relying on the caller: dashboard_gen.py runs as a
+# standalone systemd job and never calls load_dotenv, so without this the
+# admin key is absent and the panel silently falls back to estimates.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(".env")
+except Exception:
+    pass
+
 COSTS_URL = "https://api.openai.com/v1/organization/costs"
 CACHE = "data/openai_cost.json"
 IST = timezone(timedelta(hours=5, minutes=30))
