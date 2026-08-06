@@ -24,6 +24,7 @@ from app.filters.materiality_filter import is_high_signal
 from app.filters.stock_matcher import matches_stock
 from app.ai.briefing_synthesizer import synthesize_briefing
 from app.store.sent_alerts import get_todays_alerts, as_stock_updates
+from app.store.watchlist import load_indian_watchlist
 from app.scheduler.dividend_digest import send_weekly_dividend_digest
 from app.telegram.bot_sender import send_message
 
@@ -32,7 +33,7 @@ from app.telegram.bot_sender import send_message
 #  LOAD WATCHLISTS
 # ─────────────────────────────────────────────
 
-indian_df = pd.read_csv("indian_watchlist.csv")
+indian_df = pd.DataFrame(load_indian_watchlist())   # honours dashboard edits
 global_df = pd.read_csv("global_watchlist.csv")
 
 INDIAN_WATCHLIST = indian_df.to_dict("records")

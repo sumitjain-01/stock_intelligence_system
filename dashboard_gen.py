@@ -69,6 +69,33 @@ def health():
 
 
 # ── activity ──────────────────────────────────────────────────────────────
+COST_PER_CALL = 0.39      # ₹, measured from July: ₹1,776 over 4,565 calls
+SEND_RATIO    = 0.643     # alerts sent / API calls, measured 6,384 / 9,931
+DAILY_TARGET  = 60        # ₹/day line Sumit set on 6 Aug 2026
+
+
+def cost(a):
+    """
+    Estimated spend from alert volume. OpenAI billing is not reachable from
+    the server, so this is derived, not billed — labelled as such on the page.
+    """
+    def rupees(alerts):
+        return alerts / SEND_RATIO * COST_PER_CALL
+
+    series = [(d, n, round(rupees(n))) for d, n, _ in a["by_day"]]
+    today_r = rupees(a["today"])
+    full = [s for s in series[:-1]] or series          # today is partial
+    avg = sum(s[2] for s in full) / len(full) if full else 0
+    return {
+        "series": series,
+        "today": round(today_r),
+        "avg": round(avg),
+        "month_projection": round(avg * 30),
+        "over": avg > DAILY_TARGET,
+        "target": DAILY_TARGET,
+    }
+
+
 def activity():
     store = jload("data/sent_alerts.json", {})
     today = datetime.now(IST).strftime("%Y-%m-%d")
@@ -113,9 +140,23 @@ def esc(s):
     return html.escape(str(s))
 
 
-def render(h, a, m):
+def render(h, a, m, c, wl):
     now = datetime.now(IST).strftime("%d %b %Y · %H:%M IST")
     ok = h["active"]
+
+    # cost chart — bars against the target line
+    cmax = max([s[2] for s in c["series"]] + [c["target"]]) * 1.15 or 1
+    cost_bars = "".join(
+        f'<div class="cb"><span class="cl">{s[0][5:]}</span>'
+        f'<span class="ct"><i style="width:{min(s[2]/cmax*100,100)}%;'
+        f'background:{"var(--dn)" if s[2] > c["target"] else "var(--ac)"}"></i>'
+        f'<u style="left:{c["target"]/cmax*100}%"></u></span>'
+        f'<span class="cv">₹{s[2]}</span></div>'
+        for s in c["series"])
+
+    opts = "".join(
+        f'<option value="{esc(r.get("BSE Code",""))}">{esc(r.get("name",""))[:44]}</option>'
+        for r in sorted(wl, key=lambda x: str(x.get("name", ""))))
 
     def idx_rows(lst):
         if not lst:
@@ -210,6 +251,27 @@ td.n{{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums
 .rh{{font-size:12px;color:var(--t2);margin-top:2px;line-height:1.45}}
 .empty{{color:var(--t3);font-size:12.5px;padding:8px 0}}
 .ft{{margin-top:26px;padding-top:12px;border-top:1px solid var(--ln);font-size:11.5px;color:var(--t3)}}
+.cb{{display:flex;align-items:center;gap:9px;margin:5px 0}}
+.cl{{font-family:var(--mono);font-size:11px;color:var(--t3);width:38px}}
+.ct{{flex:1;height:15px;background:var(--sf2);border-radius:3px;position:relative;overflow:hidden}}
+.ct i{{position:absolute;inset:0 auto 0 0;border-radius:3px}}
+.ct u{{position:absolute;top:0;bottom:0;width:2px;background:var(--wn);opacity:.85}}
+.cv{{font-family:var(--mono);font-size:11.5px;width:46px;text-align:right;font-variant-numeric:tabular-nums}}
+.kpi{{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px}}
+.kpi div{{flex:1;min-width:96px}}
+.kpi .k{{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--t3);font-weight:600}}
+.kpi .v{{font-family:var(--mono);font-size:21px;font-weight:600;margin-top:2px}}
+form{{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}}
+input,select{{background:var(--sf2);border:1px solid var(--ln);color:var(--tx);
+border-radius:4px;padding:7px 9px;font-size:13px;font-family:inherit;min-width:0}}
+input:focus,select:focus{{outline:2px solid var(--ac);outline-offset:-1px}}
+input.f{{flex:1;min-width:120px}}
+button{{background:var(--ac);color:#06222a;border:0;border-radius:4px;padding:7px 15px;
+font-size:12.5px;font-weight:650;cursor:pointer;font-family:inherit}}
+button:hover{{opacity:.88}}
+button.rm{{background:var(--dn);color:#fff}}
+select{{flex:1;min-width:150px}}
+.hint{{font-size:11.5px;color:var(--t3);margin-top:7px;line-height:1.55}}
 </style></head><body><div class="w">
 
 <div class="hd">
@@ -240,10 +302,43 @@ td.n{{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums
     Cyan is total, amber is the India share.</div>
 </div>
 
+<h2>Estimated AI spend</h2>
+<div class="card">
+  <div class="kpi">
+    <div><div class="k">Today so far</div><div class="v">₹{c['today']}</div></div>
+    <div><div class="k">Daily average</div><div class="v {'bad' if c['over'] else 'good'}">₹{c['avg']}</div></div>
+    <div><div class="k">Your limit</div><div class="v" style="color:var(--wn)">₹{c['target']}</div></div>
+    <div><div class="k">At this rate</div><div class="v">₹{c['month_projection']:,}<small style="font-size:11px;color:var(--t3)">/mo</small></div></div>
+  </div>
+  {cost_bars}
+  <div class="hint">Amber line is your ₹{c['target']}/day limit; bars turn red above it.
+  Estimated from alert volume at ₹{COST_PER_CALL}/call — <b>not</b> billed figures.
+  OpenAI billing isn't reachable from this server, so export the usage CSV for exact numbers.</div>
+</div>
+
 <h2>Detail</h2>
 <div class="g">
   <div class="card"><h3>Most active stocks</h3><table>{top}</table></div>
   <div class="card"><h3>Latest alerts</h3>{recent}</div>
+</div>
+
+<h2>Manage Indian watchlist</h2>
+<div class="card">
+  <h3>Tracking {len(wl)} Indian stocks</h3>
+  <form method="post" action="/edit">
+    <input type="hidden" name="action" value="add">
+    <input class="f" type="text" name="name" placeholder="Company name" required>
+    <input type="text" name="bse_code" placeholder="BSE code" pattern="[0-9]+" required style="width:110px">
+    <input type="text" name="symbol" placeholder="NSE symbol" style="width:120px">
+    <button type="submit">Add stock</button>
+  </form>
+  <form method="post" action="/edit" onsubmit="return confirm('Stop tracking this stock?')">
+    <input type="hidden" name="action" value="remove">
+    <select name="bse_code" required><option value="">Select a stock to remove…</option>{opts}</select>
+    <button class="rm" type="submit">Remove</button>
+  </form>
+  <div class="hint">Changes save immediately and the bot restarts to pick them up (~30 seconds).
+  They're stored separately from the CSV so a code deploy can't overwrite them.</div>
 </div>
 
 <div class="ft">Generated on the server every 15 minutes; this page reloads itself every 3 minutes.
@@ -252,8 +347,9 @@ Prices from Yahoo Finance at generation time.</div>
 
 
 def main():
+    from app.store.watchlist import load_indian_watchlist
     h, a, m = health(), activity(), market()
-    page = render(h, a, m)
+    page = render(h, a, m, cost(a), load_indian_watchlist())
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as f:
