@@ -52,6 +52,7 @@ from app.filters.source_filter import is_high_signal
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.duplicate_detector import _normalize as _norm_title
 from app.filters.story_dedup import is_same_story, record_sent_story
+from app.filters.stock_matcher import matches_stock
 from app.filters.freshness_filter import is_fresh
 
 from app.ai.news_analyzer import analyze_news, format_telegram_alert
@@ -307,16 +308,9 @@ async def run_pipeline():
         for rss in rss_news:
             if not is_fresh(rss.get("published", ""), threshold_hours=96):   # 4 days — covers weekends
                 continue
-            title_upper = rss["title"].upper()
-            # Only use symbol for matching if it's 5+ chars — short symbols
-            # like IDEA/OIL/RAIN/IPL are common English words and cause false matches
-            symbol_match = bool(
-                stock_symbol
-                and len(stock_symbol) >= 5
-                and re.search(r'\b' + re.escape(stock_symbol) + r'\b', title_upper)
-            )
-            name_match = stock_name.upper() in title_upper
-            if symbol_match or name_match:
+            # Matching on the full legal name ("... Ltd.") never fired, because
+            # headlines don't carry legal suffixes — see app/filters/stock_matcher.py
+            if matches_stock(rss["title"], stock_name, stock_symbol):
                 matched_updates.append({
                     "source": rss["source"],
                     "title":  rss["title"],

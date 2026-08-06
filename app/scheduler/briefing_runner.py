@@ -21,6 +21,7 @@ from app.fetchers.global_movers import fetch_indian_movers, fetch_global_movers
 from app.fetchers.indices import fetch_indices, format_indices_block, GLOBAL_INDICES
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
+from app.filters.stock_matcher import matches_stock
 from app.ai.briefing_synthesizer import synthesize_briefing
 from app.store.sent_alerts import get_todays_alerts, as_stock_updates
 from app.scheduler.dividend_digest import send_weekly_dividend_digest
@@ -101,14 +102,7 @@ async def send_indian_eod_briefing():
                     updates.append(("📈", r["title"], r.get("link","")))
 
             for rss in rss_items:
-                t = rss["title"].upper()
-                symbol_match = bool(
-                    symbol
-                    and len(symbol) >= 5
-                    and re.search(r'\b' + re.escape(symbol) + r'\b', t)
-                )
-                name_match = name.upper() in t
-                if symbol_match or name_match:
+                if matches_stock(rss["title"], name, symbol):
                     if is_high_signal(rss["title"]):
                         updates.append(("📰", rss["title"], rss.get("link","")))
 
