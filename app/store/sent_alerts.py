@@ -24,7 +24,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 STORE_FILE = "data/sent_alerts.json"
-KEEP_DAYS = 7
+KEEP_DAYS = 10   # >7 so the Saturday weekly dividend digest always covers Mon–Fri
 IST = timezone(timedelta(hours=5, minutes=30))
 
 _lock = threading.Lock()
@@ -79,6 +79,24 @@ def get_todays_alerts(region: str = None) -> list:
     try:
         rows = _load().get(_today(), [])
         return [r for r in rows if region is None or r.get("region") == region]
+    except Exception as e:
+        print(f"  [SentAlerts] read failed: {e}")
+        return []
+
+
+def get_alerts_since(days: int, region: str = None) -> list:
+    """All alerts from the last `days` days (today inclusive), newest day last."""
+    try:
+        store = _load()
+        cutoff = (datetime.now(IST) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+        out = []
+        for day in sorted(store.keys()):
+            if day < cutoff:
+                continue
+            for r in store[day]:
+                if region is None or r.get("region") == region:
+                    out.append({**r, "date": day})
+        return out
     except Exception as e:
         print(f"  [SentAlerts] read failed: {e}")
         return []

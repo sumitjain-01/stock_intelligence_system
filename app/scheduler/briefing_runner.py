@@ -23,6 +23,7 @@ from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
 from app.ai.briefing_synthesizer import synthesize_briefing
 from app.store.sent_alerts import get_todays_alerts, as_stock_updates
+from app.scheduler.dividend_digest import send_weekly_dividend_digest
 from app.telegram.bot_sender import send_message
 
 
@@ -324,7 +325,17 @@ def start_briefing_scheduler():
         minute=30,
     )
 
+    # 💰 Weekly dividend digest — Saturday 10:00 AM IST (covers Mon–Sat)
+    scheduler.add_job(
+        lambda: asyncio.run(send_weekly_dividend_digest()),
+        "cron",
+        day_of_week="sat",
+        hour=10,
+        minute=0,
+    )
+
     scheduler.start()
     print("✅ Briefing scheduler started")
     print("   🇮🇳 Indian EOD briefing    → weekdays 6:00 PM IST")
     print("   🌍 Global morning briefing → weekdays 7:30 AM IST")
+    print("   💰 Weekly dividend digest  → Saturday 10:00 AM IST")
