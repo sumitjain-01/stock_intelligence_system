@@ -76,23 +76,47 @@ DAILY_TARGET  = 60        # ₹/day line Sumit set on 6 Aug 2026
 
 def cost(a):
     """
-    Estimated spend from alert volume. OpenAI billing is not reachable from
-    the server, so this is derived, not billed — labelled as such on the page.
+    Billed spend from OpenAI's costs API when the admin key is present.
+    Falls back to estimating from alert volume, which ran ~33% low against
+    real billing — so the page states plainly which one it is showing.
     """
+    try:
+        from app.fetchers.openai_cost import fetch_costs
+        c = fetch_costs(days=14)
+    except Exception as e:
+        print("cost fetch failed:", e)
+        c = {"daily": [], "live": False, "reason": type(e).__name__}
+
+    if c.get("daily"):
+        series = [(d["date"], None, d["inr"]) for d in c["daily"]][-9:]
+        full = series[:-1] or series                   # today is still partial
+        avg = sum(s[2] for s in full) / len(full) if full else 0
+        return {
+            "series": series,
+            "today": round(c.get("today_usd", 0) * 96),
+            "mtd": round(c.get("mtd_usd", 0) * 96),
+            "avg": round(avg),
+            "month_projection": round(avg * 30),
+            "over": avg > DAILY_TARGET,
+            "target": DAILY_TARGET,
+            "live": c.get("live", False),
+            "note": ("Billed figures from OpenAI, refreshed "
+                     + c.get("fetched_at", "recently")) if c.get("live")
+                    else f"Last known billed figures (refresh failed: {c.get('reason','?')})",
+        }
+
+    # fallback — no admin key or API unreachable
     def rupees(alerts):
         return alerts / SEND_RATIO * COST_PER_CALL
-
     series = [(d, n, round(rupees(n))) for d, n, _ in a["by_day"]]
-    today_r = rupees(a["today"])
-    full = [s for s in series[:-1]] or series          # today is partial
+    full = series[:-1] or series
     avg = sum(s[2] for s in full) / len(full) if full else 0
     return {
-        "series": series,
-        "today": round(today_r),
-        "avg": round(avg),
-        "month_projection": round(avg * 30),
-        "over": avg > DAILY_TARGET,
-        "target": DAILY_TARGET,
+        "series": series, "today": round(rupees(a["today"])), "mtd": None,
+        "avg": round(avg), "month_projection": round(avg * 30),
+        "over": avg > DAILY_TARGET, "target": DAILY_TARGET, "live": False,
+        "note": f"Estimated from alert volume at ₹{COST_PER_CALL}/call — not billed figures. "
+                f"This estimate has run about a third low against real billing.",
     }
 
 
@@ -302,18 +326,18 @@ select{{flex:1;min-width:150px}}
     Cyan is total, amber is the India share.</div>
 </div>
 
-<h2>Estimated AI spend</h2>
+<h2>AI spend {'· billed' if c.get('live') else '· estimated'}</h2>
 <div class="card">
   <div class="kpi">
     <div><div class="k">Today so far</div><div class="v">₹{c['today']}</div></div>
     <div><div class="k">Daily average</div><div class="v {'bad' if c['over'] else 'good'}">₹{c['avg']}</div></div>
     <div><div class="k">Your limit</div><div class="v" style="color:var(--wn)">₹{c['target']}</div></div>
+    {f'<div><div class="k">This month</div><div class="v">₹{c["mtd"]:,}</div></div>' if c.get('mtd') is not None else ''}
     <div><div class="k">At this rate</div><div class="v">₹{c['month_projection']:,}<small style="font-size:11px;color:var(--t3)">/mo</small></div></div>
   </div>
   {cost_bars}
   <div class="hint">Amber line is your ₹{c['target']}/day limit; bars turn red above it.
-  Estimated from alert volume at ₹{COST_PER_CALL}/call — <b>not</b> billed figures.
-  OpenAI billing isn't reachable from this server, so export the usage CSV for exact numbers.</div>
+  {esc(c.get('note',''))}</div>
 </div>
 
 <h2>Detail</h2>
