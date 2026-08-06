@@ -325,12 +325,12 @@ def start_briefing_scheduler():
         minute=30,
     )
 
-    # 💰 Weekly dividend digest — Saturday 10:00 AM IST (covers Mon–Sat)
+    # 💰 Weekly dividend digest — Friday 5:00 PM IST (covers Mon–Fri)
     scheduler.add_job(
         lambda: asyncio.run(send_weekly_dividend_digest()),
         "cron",
-        day_of_week="sat",
-        hour=10,
+        day_of_week="fri",
+        hour=17,
         minute=0,
     )
 
@@ -338,4 +338,4 @@ def start_briefing_scheduler():
     print("✅ Briefing scheduler started")
     print("   🇮🇳 Indian EOD briefing    → weekdays 6:00 PM IST")
     print("   🌍 Global morning briefing → weekdays 7:30 AM IST")
-    print("   💰 Weekly dividend digest  → Saturday 10:00 AM IST")
+    print("   💰 Weekly dividend digest  → Friday 5:00 PM IST")

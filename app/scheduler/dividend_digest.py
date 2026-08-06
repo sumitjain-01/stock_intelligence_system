@@ -1,7 +1,7 @@
 """
 dividend_digest.py
 ------------------
-Weekly dividend round-up for the Indian watchlist, sent Saturday morning.
+Weekly dividend round-up for the Indian watchlist, sent Friday 5:00 PM IST.
 
 Built from the week's own alerts (data/sent_alerts.json) rather than a fresh
 fetch. BSE's Corpaction API looked like the obvious source but it ignores
