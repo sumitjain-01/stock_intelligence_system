@@ -43,11 +43,12 @@ SYSTEM_PROMPT = """You extract dividend announcements from a week of stock alert
 
 For EVERY genuine dividend announcement in the input, output exactly this block:
 
-<b>Company Name</b> — [company]
-💰 <b>Dividend Announced</b> — [type and amount exactly as stated, e.g. "Final Dividend ₹2.50 per share"]
+🏢 <b>[company name]</b>
+💰 <b>Dividend Announced</b> — [type and amount, e.g. "Final Dividend ₹2.50 per share"]
 📅 <b>Record Date</b> — [date as stated in the input, e.g. "12 Aug 2026"]
 
-Separate blocks with one blank line.
+The square brackets mark what to substitute — never print the brackets, and never
+repeat the company name twice. Separate blocks with one blank line.
 
 RULES:
 - Output ONLY dividends. Discard anything else — results, board meetings, orders, ratings — even if the word "dividend" appears in passing (e.g. "board will consider a dividend" is NOT an announcement; a declared dividend is).
@@ -56,7 +57,7 @@ RULES:
 - Never infer a record date from an ex-date, a board meeting date, or the announcement date. Only a date the input explicitly calls the record date or book closure date.
 - Use the amount exactly as given. If no amount is stated, write: Amount not disclosed
 - Merge duplicates: if the same company's same dividend appears in several alerts, output it once, preferring the entry with the most detail.
-- Use ₹ for rupee amounts.
+- Write rupee amounts with the ₹ symbol even if the source says "Rs" — the number itself must never change.
 - No preamble, no headings, no summary, no commentary — only the blocks.
 - If there are no genuine dividend announcements at all, output exactly: NONE"""
 
