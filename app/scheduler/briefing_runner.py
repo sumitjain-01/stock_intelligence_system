@@ -300,7 +300,17 @@ async def _send_long_message(text: str):
 # ─────────────────────────────────────────────
 
 def start_briefing_scheduler():
-    scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
+    # APScheduler discards a job if it can't start within misfire_grace_time,
+    # which defaults to ONE SECOND. On this single-core box the scan loop can
+    # starve the scheduler thread for minutes, and on 7 Aug 2026 that silently
+    # dropped both the 5pm dividend digest and the 6pm India brief — the log
+    # showed "was missed by 0:03:01" and nothing was sent.
+    # An hour of grace means a late briefing still goes out; coalesce means a
+    # backlog sends once rather than repeatedly.
+    scheduler = BackgroundScheduler(
+        timezone="Asia/Kolkata",
+        job_defaults={"misfire_grace_time": 3600, "coalesce": True, "max_instances": 1},
+    )
 
     # 🇮🇳 Indian EOD — weekdays 6:00 PM IST
     scheduler.add_job(
