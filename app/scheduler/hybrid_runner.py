@@ -167,7 +167,8 @@ def _save_last_alert_time():
 
 async def run_pipeline():
 
-    print("🚀 Pipeline started")
+    _cycle_started = time.time()
+    print(f"🚀 Pipeline started [{_dt.now().strftime('%Y-%m-%d %H:%M:%S')}]")
     alerts_sent = 0   # track how many alerts sent this run
 
     # ── Build watchlist BSE code set ────────────
@@ -763,7 +764,13 @@ async def run_pipeline():
             except Exception as e:
                 print(f"    Heartbeat Error: {e}")
 
-    print("\n✅ Pipeline completed")
+    # Duration is logged because cycle overrun is what starves everything else
+    # on this single-core box; without it we could only infer it from skipped
+    # -instance warnings. Flagged when it exceeds the 15-minute interval.
+    _dur = time.time() - _cycle_started
+    _flag = "  ⚠️ OVERRAN 15-min interval" if _dur > 900 else ""
+    print(f"\n✅ Pipeline completed in {_dur/60:.1f} min "
+          f"({alerts_sent} alerts sent){_flag}")
 
 
 # ─────────────────────────────────────────────
