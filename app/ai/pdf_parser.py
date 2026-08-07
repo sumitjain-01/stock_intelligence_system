@@ -157,11 +157,22 @@ def extract_pdf_text(pdf_url: str, max_chars: int = 25000) -> str:
             print(f"  [PDF] {total_pages} pages — extracting full text")
 
             page_texts = []
+            chars = 0
             for i, page in enumerate(pdf.pages):
                 text = page.extract_text() or ""
                 if text.strip():
                     page_texts.append(f"--- Page {i+1} ---\n{text}")
+                    chars += len(text)
                 _flush(page)   # see _flush: this is the memory leak fix
+                # The result is truncated to max_chars anyway, so parsing
+                # further pages costs memory and time for text we discard.
+                # A 200-page annual report used to be parsed in full to keep
+                # the first 25k characters.
+                if chars >= max_chars:
+                    if i + 1 < total_pages:
+                        print(f"  [PDF] Stopping at page {i+1}/{total_pages} "
+                              f"— already have {chars} chars")
+                    break
 
             full_text = "\n\n".join(page_texts)
 
