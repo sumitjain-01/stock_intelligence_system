@@ -32,7 +32,7 @@ open(_PID_FILE, "w").write(str(os.getpid()))
 atexit.register(_remove_pid_lock)
 
 from app.scheduler.hybrid_runner import start_scheduler
-from app.scheduler.briefing_runner import start_briefing_scheduler
+# briefing_runner is driven by run_briefing.py under systemd timers, not imported here
 from app.telegram.bot_sender import _send_sync
 from app.telegram.command_handler import start_command_handler
 
@@ -75,8 +75,11 @@ _send_sync(
 # Start two-way command handler (runs in background thread)
 start_command_handler()
 
-# Start daily briefings in background (runs at fixed times)
-start_briefing_scheduler()
+# Briefings are NOT scheduled here any more. They run from systemd timers
+# (stockbot-brief-india / -global / -dividend) via run_briefing.py, because
+# in-process scheduling competed with the scan loop for a single CPU and
+# silently dropped both the dividend digest and the India brief on 7 Aug.
+# Re-enabling this would double-send.
 
 # Start main pipeline (runs every 15 minutes) — this blocks
 start_scheduler()

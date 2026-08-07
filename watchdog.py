@@ -83,14 +83,43 @@ def _last_oom() -> str:
     return ""
 
 
+def _overdue_briefings() -> list:
+    """
+    Briefings that should have gone out today and didn't. Catches the failure
+    mode from 7 Aug, where a briefing was dropped silently and nothing — not
+    even this watchdog — noticed, because alerts were still flowing.
+    Checked an hour after the scheduled time to allow for a slow run.
+    """
+    now = datetime.now(IST)
+    weekday = now.weekday()            # Mon=0 .. Sun=6
+    due = []
+    if weekday < 5:
+        due.append(("global", 8, 30, "Global morning brief"))    # 07:30 + 1h
+        due.append(("india", 19, 0, "India closing brief"))      # 18:00 + 1h
+    if weekday == 4:
+        due.append(("dividend", 18, 0, "Weekly dividend digest"))  # 17:00 + 1h
+
+    state = _read_json("data/briefing_last_run.json", {})
+    late = []
+    for key, h, m, label in due:
+        if (now.hour, now.minute) < (h, m):
+            continue                                   # not due yet
+        rec = state.get(key, {})
+        at = str(rec.get("at", ""))[:10]
+        if at != now.strftime("%Y-%m-%d") or not rec.get("ok"):
+            late.append(label)
+    return late
+
+
 def main():
     now = time.time()
 
+    late = _overdue_briefings()
     active   = _service_active()
     last_ts  = _read_json(LAST_ALERT_FILE, {}).get("ts", 0)
     silent_m = (now - last_ts) / 60 if last_ts else 9999
 
-    healthy = active and silent_m < SILENCE_LIMIT_MIN
+    healthy = active and silent_m < SILENCE_LIMIT_MIN and not late
     if healthy:
         print(f"[watchdog] OK — service active, last activity {silent_m:.0f}m ago")
         return
@@ -102,6 +131,31 @@ def main():
               f"{(now - state['notified_at'])/60:.0f}m ago — staying quiet")
         return
 
+    stamp = datetime.now(IST).strftime("%d %b %Y, %H:%M IST")
+
+    # A missed briefing is a delivery fault, not a dead bot — say so plainly
+    # and don't restart the service, which would fix nothing.
+    if late and active and silent_m < SILENCE_LIMIT_MIN:
+        print(f"[watchdog] briefings overdue: {late}")
+        msg = (
+            f"⚠️ <b>Portfolio Radar — Briefing missed</b>\n\n"
+            f"These should have been sent today but weren't:\n"
+            + "".join(f"• {l}\n" for l in late)
+            + f"\nThe bot itself is running normally.\n\n🕒 {stamp}"
+        )
+        try:
+            asyncio.run(send_message(msg))
+            print("[watchdog] notification sent")
+        except Exception as e:
+            print(f"[watchdog] could not send notification: {e}")
+        try:
+            os.makedirs("data", exist_ok=True)
+            with open(STATE_FILE, "w") as f:
+                json.dump({"notified_at": now}, f)
+        except Exception:
+            pass
+        return
+
     reason = ("service is NOT running" if not active
               else f"no activity for {silent_m:.0f} minutes")
     print(f"[watchdog] UNHEALTHY: {reason} — restarting")
@@ -111,7 +165,6 @@ def main():
     time.sleep(5)
     now_active = _service_active()
 
-    stamp = datetime.now(IST).strftime("%d %b %Y, %H:%M IST")
     msg = (
         f"⚠️ <b>Portfolio Radar — Watchdog</b>\n\n"
         f"Problem detected: {reason}.\n"
