@@ -42,7 +42,11 @@ NITTER_INSTANCES = [
 
 
 def _fetch_via_nitter(handle: str) -> list:
-    """Try all Nitter instances for a Twitter handle."""
+    """
+    NO LONGER CALLED — see fetch_rss_news(). Every public Nitter instance is
+    dead; this recorded 24,559 failures and zero successes before removal on
+    7 Aug 2026. Kept only so the history is legible if Nitter ever revives.
+    """
     headers = {"User-Agent": "Mozilla/5.0"}
 
     for instance in NITTER_INSTANCES:
@@ -167,20 +171,17 @@ def fetch_rss_news(items_per_source: int = 20) -> list:
         except Exception as e:
             print(f"  RSS Error ({source}): {e}")
 
-    # ── Twitter via Nitter → Google fallback ─
+    # ── Twitter via Google News ─────────────
+    # Nitter was tried first until 7 Aug 2026 and removed: across the entire
+    # log history it recorded 24,559 failures and zero successes — the public
+    # instances are all dead. It cost up to 3.7 minutes of every cycle
+    # (7 instances x 4 handles x 8s timeout) to always fall through to the
+    # path below, which works. _fetch_via_nitter is kept for reference only.
     print("\nFetching Twitter handles...")
     for handle in TWITTER_HANDLES:
-        # Try Nitter first
-        tweets = _fetch_via_nitter(handle)
-
-        # If all Nitter instances failed → use Google News
+        tweets = _fetch_via_google_news(handle)
         if not tweets:
-            print(f"  ⚠️  @{handle}: Nitter failed — trying Google News fallback")
-            tweets = _fetch_via_google_news(handle)
-
-        if not tweets:
-            print(f"  ❌ @{handle}: all methods failed")
-
+            print(f"  ❌ @{handle}: no items")
         news_items.extend(tweets)
 
     print(f"\nTotal RSS + Twitter items: {len(news_items)}")
