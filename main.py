@@ -69,7 +69,7 @@ signal.signal(signal.SIGINT,  _handle_sigint)
 _send_sync(
     "🟢 <b>Portfolio Radar — Bot Started</b>\n\n"
     "✅ Bot is now running\n"
-    "📡 Monitoring your portfolio every 15 minutes"
+    "📡 Monitoring your portfolio every 20 minutes"
 )
 
 # Start two-way command handler (runs in background thread)
@@ -81,5 +81,5 @@ start_command_handler()
 # silently dropped both the dividend digest and the India brief on 7 Aug.
 # Re-enabling this would double-send.
 
-# Start main pipeline (runs every 15 minutes) — this blocks
+# Start main pipeline (runs every 20 minutes) — this blocks
 start_scheduler()

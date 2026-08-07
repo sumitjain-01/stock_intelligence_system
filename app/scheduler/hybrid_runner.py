@@ -768,7 +768,7 @@ async def run_pipeline():
     # on this single-core box; without it we could only infer it from skipped
     # -instance warnings. Flagged when it exceeds the 15-minute interval.
     _dur = time.time() - _cycle_started
-    _flag = "  ⚠️ OVERRAN 15-min interval" if _dur > 900 else ""
+    _flag = "  ⚠️ OVERRAN 20-min interval" if _dur > 1200 else ""
     print(f"\n✅ Pipeline completed in {_dur/60:.1f} min "
           f"({alerts_sent} alerts sent){_flag}")
 
@@ -781,12 +781,19 @@ def start_scheduler():
 
     scheduler = BlockingScheduler(timezone="Asia/Kolkata")
 
-    # Weekdays (Mon–Fri): every 15 minutes — active markets, high news flow
+    # Weekdays (Mon–Fri): every 20 minutes.
+    # Was 15, changed 7 Aug 2026 as a one-week experiment. Measured effective
+    # interval was 16.5 min with 16% of runs skipped for overlap, and the box
+    # was OOM-killed 6 times in the preceding week. Fewer cycles means the
+    # memory leak accumulates more slowly; the trade is ~2.5 min more average
+    # alert latency. Coverage is unaffected — a delayed cycle still picks the
+    # articles up, since seen_news dedup means nothing is lost, only deferred.
+    # Revert to minute="0,15,30,45" if OOM count doesn't improve.
     scheduler.add_job(
         lambda: asyncio.run(run_pipeline()),
         "cron",
         day_of_week="mon-fri",
-        minute="0,15,30,45",
+        minute="0,20,40",
         max_instances=1,
         misfire_grace_time=600,
     )
@@ -802,7 +809,7 @@ def start_scheduler():
     )
 
     print("✅ Scheduler started")
-    print("   📅 Weekdays (Mon–Fri): every 15 minutes")
+    print("   📅 Weekdays (Mon–Fri): every 20 minutes")
     print("   📅 Weekends (Sat–Sun): every 60 minutes")
     print("▶️  Running first pipeline now...\n")
 
