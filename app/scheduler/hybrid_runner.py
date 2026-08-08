@@ -606,15 +606,20 @@ async def run_pipeline():
         is_hot_global = stock_name in global_hot_names   # moving >3% intraday
         max_articles  = 20 if (is_vip or is_hot_global) else 10
 
-        # Daily ceiling per stock. Semantic dedup handles rewrites of one
-        # story, but a company in the news all week still generates many
-        # genuinely distinct stories — Deutsche Telekom sent 50 alerts in
-        # 5 days. VIPs and big movers get more room, but not unlimited.
-        daily_cap  = 8 if (is_vip or is_hot_global) else 5
+        # NO per-stock daily cap, deliberately. A hard cap was added on
+        # 7 Aug and removed the same day: it cannot tell a merger
+        # announcement from filler, so a stock that hit its quota on routine
+        # news would have had a material announcement dropped silently later
+        # in the day. Missing material news is far costlier than an extra
+        # alert. Repetition is handled by semantic dedup instead
+        # (app/filters/story_dedup.py, threshold lowered to 0.72), which
+        # suppresses rewrites of the SAME story while letting genuinely new
+        # ones through — verified 4 of 8 real headlines suppressed with all
+        # distinct stories preserved.
         sent_today = count_today_for_stock(stock_name)
-        if sent_today >= daily_cap:
-            print(f"  🔇  {stock_name}: daily cap reached ({sent_today}/{daily_cap}) — skipping")
-            continue
+        if sent_today >= 12:
+            # Not a cap — just a note in the log so a runaway is visible.
+            print(f"  📊  {stock_name}: {sent_today} alerts today (high, still sending)")
         # Freshness: tight windows cut off old stories re-surfacing in Google News
         freshness_hrs = 72 if is_vip else (48 if not is_hot_global else 48)
 
