@@ -58,7 +58,7 @@ from app.filters.freshness_filter import is_fresh
 from app.ai.news_analyzer import analyze_news, format_telegram_alert
 from app.ai.news_analyzer import OPENAI_API_KEY
 from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
-from app.store.sent_alerts import record_alert
+from app.store.sent_alerts import record_alert, count_today_for_stock
 from app.store.watchlist import load_indian_watchlist
 
 from app.telegram.bot_sender import (
@@ -605,6 +605,16 @@ async def run_pipeline():
         is_vip        = stock_name in VIP_STOCKS
         is_hot_global = stock_name in global_hot_names   # moving >3% intraday
         max_articles  = 20 if (is_vip or is_hot_global) else 10
+
+        # Daily ceiling per stock. Semantic dedup handles rewrites of one
+        # story, but a company in the news all week still generates many
+        # genuinely distinct stories — Deutsche Telekom sent 50 alerts in
+        # 5 days. VIPs and big movers get more room, but not unlimited.
+        daily_cap  = 8 if (is_vip or is_hot_global) else 5
+        sent_today = count_today_for_stock(stock_name)
+        if sent_today >= daily_cap:
+            print(f"  🔇  {stock_name}: daily cap reached ({sent_today}/{daily_cap}) — skipping")
+            continue
         # Freshness: tight windows cut off old stories re-surfacing in Google News
         freshness_hrs = 72 if is_vip else (48 if not is_hot_global else 48)
 

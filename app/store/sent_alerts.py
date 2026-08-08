@@ -84,6 +84,21 @@ def get_todays_alerts(region: str = None) -> list:
         return []
 
 
+def count_today_for_stock(stock_name: str) -> int:
+    """
+    How many alerts this stock has already produced today. Backstop against
+    one company flooding the feed: semantic dedup catches rewrites of the same
+    story, but a stock genuinely in the news all day (an earnings week, a
+    merger) can still generate many distinct stories. Deutsche Telekom
+    produced 50 alerts in 5 days before this existed.
+    """
+    try:
+        rows = _load().get(_today(), [])
+        return sum(1 for r in rows if r.get("stock") == stock_name)
+    except Exception:
+        return 0
+
+
 def get_alerts_since(days: int, region: str = None) -> list:
     """All alerts from the last `days` days (today inclusive), newest day last."""
     try:

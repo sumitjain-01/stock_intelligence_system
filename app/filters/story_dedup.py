@@ -33,7 +33,15 @@ import os.path
 
 STORY_FILE      = "data/story_embeddings.json"
 WINDOW_HOURS    = 22   # how long to remember a sent story (resets past market day)
-THRESHOLD       = 0.82  # cosine similarity above this = same story
+# Lowered from 0.82 on 7 Aug 2026. Measured on a real cluster of Deutsche
+# Telekom headlines that were all the same two facts (merger scrapped,
+# earnings Thursday) rewritten by content farms: those pairs scored
+# 0.670-0.801, so every one slipped past 0.82 and Sumit received 50 alerts
+# for one stock in 5 days. Genuinely different stories about the same company
+# scored 0.383-0.606, so the classes separate cleanly between 0.61 and 0.67.
+# 0.72 sits inside that gap with margin on the false-positive side, where the
+# cost of being wrong (suppressing real news) is higher.
+THRESHOLD       = 0.72  # cosine similarity above this = same story
 
 
 # ── Embedding API ─────────────────────────────────────────────────────────────
