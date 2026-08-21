@@ -274,7 +274,11 @@ def render(h, a, m, c, wl):
         reg_cls = "tag-in" if region == "IN" else "tag-gl"
         reg_lbl = "IN" if region == "IN" else "GL"
         chg     = r.get("change_pct", "")
-        chg_bit = f'<span class="feed-chg {"up" if chg and float(chg or 0)>=0 else "dn"}">{chg}%</span>' if chg else ""
+        try:
+            chg_f = float(chg) if chg else None
+        except (ValueError, TypeError):
+            chg_f = None
+        chg_bit = f'<span class="feed-chg {"up" if (chg_f or 0)>=0 else "dn"}">{chg}%</span>' if chg_f is not None else ""
         feed += (
             f'<div class="feed-item">'
             f'<div class="feed-meta">'
