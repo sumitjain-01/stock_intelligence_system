@@ -589,16 +589,45 @@ async def run_pipeline():
             for stock_name, n in added.items():
                 print(f"  ⭐  VIP {stock_name}: +{n} extra articles from {len([1 for sn,_ in vip_queries if sn==stock_name])} targeted searches")
 
-    # Junk patterns to block for global stocks — chart pages, data pages, no real news
+    # Junk patterns to block for global stocks — chart pages, data/filler/noise.
+    # These are definitionally not material news; blocking them saves AI cost too.
     GLOBAL_JUNK = [
+        # Chart / data pages
         "stock price, quote & chart", "technical analysis", "trend, signals & chart",
         "share price -", "stock price -", "share cfd", "stock cfd",
         "short interest", "options activity", "put/call ratio",
+        # Fund buy/sell transactions — institutional 13F filings, never material
         "holdings in", "acquires shares of", "grows holdings", "position in",
         "llc buys", "inc. buys", "fund buys", "etf buys",
     ]
 
+    # Regex-based junk patterns (more precise than substring matching)
     import re as _re
+    GLOBAL_JUNK_RE = _re.compile(
+        r"""
+        # ── Fund buy/sell transaction headlines ──────────────────────────────
+        # "14,607 Shares in Chevron purchased by..."
+        \d[\d,]+\s+shares?\s+in\s
+        # "...purchased/sold by ABC Wealth LLC" or "ABC Fund invests in..."
+        # Note: "Capital" is intentionally excluded — it appears in real headlines
+        # like "Telekom's Capital-Return Push" and causes false positives.
+        | (?:purchases?|buys?|invests?\b|acquires?|sold?\s+by|sells?\s+by|reduces?\s+stake)
+          .{0,60}
+          (?:LLC|LP\b|Wealth\b|Trust\b|Advisors?\b|Management\b|Fund\b|Partners\b)
+        | (?:LLC|LP\b|Wealth\b|Trust\b|Advisors?\b|Management\b|Fund\b|Partners\b)
+          .{0,60}
+          (?:\bpurchases?|\bbuys?|\binvests?\b|\bacquires?|\bsold?\b|\bsells?\b)
+        | makes?\s+new\s+\$[\d,]+\s*(?:million|billion)?\s+investment
+        | \$[\d,\.]+\s+(?:million|billion)\s+(?:stake|position|investment)\s+in\b
+        # ── Routine "stock outperforms / underperforms" filler ────────────────
+        | \bstock\s+(?:outperforms?|underperforms?)\s+.{0,30}(?:trading\s+day|competitors?)
+        # ── Law firm class-action solicitation notices ────────────────────────
+        | law\s+(?:offices?|firm)\s+of\s+\w+.{0,30}(?:announces?|investigat|reminder|alert)
+        | (?:ROSEN|BRONSTEIN|POMERANTZ|LEVI\s+&\s+KORSINSKY|WOLF\s+HALDENSTEIN|
+            BRAGAR|FARUQI|KESSLER\s+TOPAZ).{0,20}(?:investigat|remind|alert|class\s+action)
+        """,
+        _re.I | _re.VERBOSE,
+    )
 
     for stock_name, articles in global_results.items():
 
@@ -648,9 +677,12 @@ async def run_pipeline():
                     print(f"    ⏭️  Too old ({published[:16]}): {title[:50]}")
                 continue
 
-            # Block obvious junk pages (skip even for VIP)
+            # Block junk (skip even for VIP — these are never material news)
             title_lower = title.lower()
             if any(junk in title_lower for junk in GLOBAL_JUNK):
+                continue
+            if GLOBAL_JUNK_RE.search(title):
+                print(f"    🚫  Junk filter: {title[:70]}")
                 continue
 
             if is_duplicate(title, link=link):
