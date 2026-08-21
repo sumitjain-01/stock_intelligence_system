@@ -165,11 +165,76 @@ def _save_last_alert_time():
         json.dump({"ts": time.time()}, f)
 
 
+# ── Region run-timing ─────────────────────────────────────────────────────────
+# Schedule rules (all times IST):
+#   Indian news : every 15 min during market hours (09:00–16:00)
+#                 every 30 min outside market hours
+#   Global news : every 30 min always
+# The pipeline still fires on the APScheduler cron (every 15 min weekdays);
+# these helpers decide whether each region actually runs this cycle.
+
+_REGION_FILE = "data/region_last_run.json"
+_IST = __import__("datetime").timezone(__import__("datetime").timedelta(hours=5, minutes=30))
+_MARKET_OPEN  = (9,  0)   # 09:00 IST
+_MARKET_CLOSE = (16, 0)   # 16:00 IST
+_INDIA_FAST_SECS  = 15 * 60   # 15 min during market hours
+_INDIA_SLOW_SECS  = 30 * 60   # 30 min outside market hours
+_GLOBAL_SECS      = 30 * 60   # 30 min always
+
+
+def _region_times() -> dict:
+    try:
+        with open(_REGION_FILE) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_region_times(times: dict):
+    os.makedirs("data", exist_ok=True)
+    with open(_REGION_FILE, "w") as f:
+        json.dump(times, f)
+
+
+def _indian_market_open() -> bool:
+    now = __import__("datetime").datetime.now(_IST)
+    h, m = now.hour, now.minute
+    o_h, o_m = _MARKET_OPEN
+    c_h, c_m = _MARKET_CLOSE
+    after_open  = (h, m) >= (o_h, o_m)
+    before_close = (h, m) < (c_h, c_m)
+    return after_open and before_close
+
+
+def _should_run_india(times: dict) -> bool:
+    last = times.get("india", 0)
+    elapsed = time.time() - last
+    threshold = _INDIA_FAST_SECS if _indian_market_open() else _INDIA_SLOW_SECS
+    return elapsed >= threshold
+
+
+def _should_run_global(times: dict) -> bool:
+    last = times.get("global", 0)
+    return time.time() - last >= _GLOBAL_SECS
+
+
 async def run_pipeline():
 
     _cycle_started = time.time()
     print(f"🚀 Pipeline started [{_dt.now().strftime('%Y-%m-%d %H:%M:%S')}]")
     alerts_sent = 0   # track how many alerts sent this run
+
+    # ── Decide which regions run this cycle ──────
+    _rtimes = _region_times()
+    run_india  = _should_run_india(_rtimes)
+    run_global = _should_run_global(_rtimes)
+    _mkt = "market hours" if _indian_market_open() else "off-hours"
+    print(f"  Regions this cycle: {'🇮🇳 India' if run_india else '⏭️  India (skip)'}"
+          f" | {'🌍 Global' if run_global else '⏭️  Global (skip)'}"
+          f"  [{_mkt}]")
+    if not run_india and not run_global:
+        print("  Both regions on cooldown — nothing to do this cycle.")
+        return
 
     # ── Build watchlist BSE code set ────────────
     watchlist_bse_codes = [
@@ -179,34 +244,38 @@ async def run_pipeline():
     # ── DEBUG: print first few to verify format ──
     print(f"  Watchlist BSE codes sample: {watchlist_bse_codes[:5]}")
 
-    # ── Fetch all data sources ───────────────────
+    # ── Fetch Indian data sources (only when India runs) ─────────────────────
+    bse_filings        = []
+    corporate_actions  = []
+    financial_results  = []
+    rss_news           = []
 
-    print("📥 Fetching BSE filings...")
-    bse_filings = fetch_bse_filings()
+    if run_india:
+        print("📥 Fetching BSE filings...")
+        bse_filings = fetch_bse_filings()
 
-    print("💰 Fetching corporate actions...")
-    corporate_actions = fetch_corporate_actions(
-        watchlist_bse_codes=watchlist_bse_codes,
-        days_back=7,
-    )
+        print("💰 Fetching corporate actions...")
+        corporate_actions = fetch_corporate_actions(
+            watchlist_bse_codes=watchlist_bse_codes,
+            days_back=7,
+        )
 
-    # ── NEW: fetch financial results ─────────────
-    print("📊 Fetching BSE financial results...")
-    financial_results = fetch_bse_financial_results(
-        watchlist_bse_codes=watchlist_bse_codes,
-    )
+        print("📊 Fetching BSE financial results...")
+        financial_results = fetch_bse_financial_results(
+            watchlist_bse_codes=watchlist_bse_codes,
+        )
 
-    print("📰 Fetching RSS news...")
-    rss_news = fetch_rss_news()
+        print("📰 Fetching RSS news...")
+        rss_news = fetch_rss_news()
 
-    print(f"\n  BSE Filings       : {len(bse_filings)}")
-    print(f"  Corp Actions      : {len(corporate_actions)}")
-    print(f"  Financial Results : {len(financial_results)}")
-    print(f"  RSS Items         : {len(rss_news)}")
+        print(f"\n  BSE Filings       : {len(bse_filings)}")
+        print(f"  Corp Actions      : {len(corporate_actions)}")
+        print(f"  Financial Results : {len(financial_results)}")
+        print(f"  RSS Items         : {len(rss_news)}")
 
-    # ── DEBUG: show what BSE codes came back in filings ──
-    filing_codes = list({str(f.get("bse_code","")).strip() for f in bse_filings})
-    print(f"\n  BSE codes in filings (sample): {filing_codes[:10]}")
+        # ── DEBUG: show what BSE codes came back in filings ──
+        filing_codes = list({str(f.get("bse_code","")).strip() for f in bse_filings})
+        print(f"\n  BSE codes in filings (sample): {filing_codes[:10]}")
 
 
     # ─────────────────────────────────────────────
@@ -269,9 +338,15 @@ async def run_pipeline():
         except Exception as e:
             print(f"  [Morning Digest Error] {e}")
 
-    print("\n🇮🇳 Checking Indian stock updates...")
+    if run_india:
+        _rtimes["india"] = time.time()
+        _save_region_times(_rtimes)
 
-    for stock in INDIAN_WATCHLIST:
+    print("\n🇮🇳 Checking Indian stock updates...")
+    if not run_india:
+        print("  ⏭️  Indian news on cooldown — skipping this cycle")
+
+    for stock in (INDIAN_WATCHLIST if run_india else []):
 
         stock_name     = stock["name"]
         stock_bse_code = str(stock["BSE Code"]).strip()
@@ -518,14 +593,21 @@ async def run_pipeline():
     #  🌍 GLOBAL STOCKS
     # ─────────────────────────────────────────────
 
+    if run_global:
+        _rtimes["global"] = time.time()
+        _save_region_times(_rtimes)
+
     print("\n🌍 Fetching global stock news concurrently...")
+    if not run_global:
+        print("  ⏭️  Global news on cooldown — skipping this cycle")
 
     # Fetch all global stocks in parallel (max 10 at a time) instead of one by one
     loop = asyncio.get_event_loop()
+    _global_names_this_cycle = GLOBAL_NAMES if run_global else []
     with ThreadPoolExecutor(max_workers=10) as executor:
         futures = {
             stock_name: loop.run_in_executor(executor, fetch_google_news, stock_name)
-            for stock_name in GLOBAL_NAMES
+            for stock_name in _global_names_this_cycle
         }
         global_results = {}
         for stock_name, fut in futures.items():
@@ -724,8 +806,10 @@ async def run_pipeline():
     # ─────────────────────────────────────────────
 
     print("\n🇺🇸 Fetching SEC EDGAR filings...")
+    if not run_global:
+        print("  ⏭️  Global on cooldown — skipping SEC filings")
     try:
-        sec_filings = fetch_sec_filings(GLOBAL_WATCHLIST, days_back=7)
+        sec_filings = fetch_sec_filings(GLOBAL_WATCHLIST if run_global else [], days_back=7)
         print(f"  SEC Filings: {len(sec_filings)}")
 
         for filing in sec_filings:
@@ -812,8 +896,9 @@ async def run_pipeline():
                 print(f"    Heartbeat Error: {e}")
 
     # Duration is logged because cycle overrun is what starves everything else
-    # on this single-core box; without it we could only infer it from skipped
-    # -instance warnings. Flagged when it exceeds the 15-minute interval.
+    # on this single-core box. During market hours both regions may run (India
+    # every 15 min, global every 30 min), so the worst-case cycle is when both
+    # run together — warn if it exceeds the 15-min base interval.
     _dur = time.time() - _cycle_started
     _flag = "  ⚠️ OVERRAN 15-min interval" if _dur > 900 else ""
     print(f"\n✅ Pipeline completed in {_dur/60:.1f} min "
