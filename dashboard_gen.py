@@ -165,209 +165,435 @@ def esc(s):
 
 
 def render(h, a, m, c, wl):
-    now = datetime.now(IST).strftime("%d %b %Y · %H:%M IST")
-    ok = h["active"]
+    now    = datetime.now(IST).strftime("%d %b %Y · %H:%M IST")
+    ok     = h["active"]
+    status = "LIVE" if ok else "STOPPED"
 
-    # cost chart — bars against the target line
-    cmax = max([s[2] for s in c["series"]] + [c["target"]]) * 1.15 or 1
-    cost_bars = "".join(
-        f'<div class="cb"><span class="cl">{s[0][5:]}</span>'
-        f'<span class="ct"><i style="width:{min(s[2]/cmax*100,100)}%;'
-        f'background:{"var(--dn)" if s[2] > c["target"] else "var(--ac)"}"></i>'
-        f'<u style="left:{c["target"]/cmax*100}%"></u></span>'
-        f'<span class="cv">₹{s[2]}</span></div>'
-        for s in c["series"])
+    # silence indicator
+    sil = a.get("silent_min")
+    if sil is None:
+        sil_txt, sil_cls = "no data", "dim"
+    elif sil < 45:
+        sil_txt, sil_cls = f"{sil}m ago", "good"
+    elif sil < 120:
+        sil_txt, sil_cls = f"{sil}m ago", "warn"
+    else:
+        sil_txt, sil_cls = f"{sil//60}h ago", "bad"
 
-    opts = "".join(
-        f'<option value="{esc(r.get("BSE Code",""))}">{esc(r.get("name",""))[:44]}</option>'
-        for r in sorted(wl, key=lambda x: str(x.get("name", ""))))
+    # ── alert volume bars ────────────────────────────────────────────────
+    days   = a["by_day"]
+    maxd   = max((d[1] for d in days), default=1) or 1
+    bars   = ""
+    for d, total, india in days:
+        lbl   = d[5:]
+        pct_t = min(total / maxd * 100, 100)
+        pct_i = min(india / maxd * 100, 100)
+        today_cls = " today" if d == datetime.now(IST).strftime("%Y-%m-%d") else ""
+        bars += (
+            f'<div class="bar-row{today_cls}">'
+            f'<span class="bar-lbl">{lbl}</span>'
+            f'<span class="bar-track">'
+            f'<span class="bar-fill" style="width:{pct_t:.1f}%"></span>'
+            f'<span class="bar-fill india" style="width:{pct_i:.1f}%"></span>'
+            f'</span>'
+            f'<span class="bar-val">{total}<small>/{india}in</small></span>'
+            f'</div>'
+        )
 
+    # ── cost bars ────────────────────────────────────────────────────────
+    cseries = c.get("series", [])
+    cmax    = max((s[2] for s in cseries), default=1) or 1
+    cost_bars = ""
+    for s in cseries:
+        lbl = s[0][5:]
+        val = s[2]
+        pct = min(val / cmax * 100, 100)
+        over = val > c["target"]
+        today_cls = " today" if s[0] == datetime.now(IST).strftime("%Y-%m-%d") else ""
+        tgt_pct = min(c["target"] / cmax * 100, 100)
+        cost_bars += (
+            f'<div class="bar-row{today_cls}">'
+            f'<span class="bar-lbl">{lbl}</span>'
+            f'<span class="bar-track">'
+            f'<span class="bar-fill {"over" if over else "cost"}" style="width:{pct:.1f}%"></span>'
+            f'<span class="bar-tgt" style="left:{tgt_pct:.1f}%"></span>'
+            f'</span>'
+            f'<span class="bar-val">₹{val}</span>'
+            f'</div>'
+        )
+
+    # ── market index rows ─────────────────────────────────────────────────
     def idx_rows(lst):
         if not lst:
-            return '<div class="empty">price feed unavailable</div>'
-        return "".join(
-            f'<div class="ix"><span class="nm">{esc(i["name"])}</span>'
-            f'<span class="px">{i["price"]:,.2f}</span>'
-            f'<span class="ch {"up" if i["change"]>=0 else "dn"}">{esc(i["change_pct"])}%</span></div>'
-            for i in lst)
+            return '<div class="empty-row">feed unavailable</div>'
+        out = ""
+        for i in lst:
+            chg   = float(i.get("change_pct", 0) or 0)
+            arrow = "▲" if chg >= 0 else "▼"
+            cls   = "up" if chg >= 0 else "dn"
+            out += (
+                f'<div class="idx-row">'
+                f'<span class="idx-name">{esc(i["name"])}</span>'
+                f'<span class="idx-price">{esc(i.get("price","—"))}</span>'
+                f'<span class="idx-chg {cls}">{arrow} {abs(chg):.2f}%</span>'
+                f'</div>'
+            )
+        return out
 
-    movers = "".join(
-        f'<tr><td>{esc(v["name"])[:34]}</td><td class="n">{esc(v["price"])}</td>'
-        f'<td class="n {"up" if float(v["change"])>=0 else "dn"}">{esc(v["change_pct"])}%</td></tr>'
-        for v in m["movers"]) or '<tr><td colspan="3" class="empty">no stock moved 3%+ today</td></tr>'
+    # ── movers table ──────────────────────────────────────────────────────
+    movers = ""
+    for mv in (m.get("movers") or []):
+        chg = float(mv.get("change", 0))
+        cls = "up" if chg >= 0 else "dn"
+        movers += (
+            f'<div class="idx-row">'
+            f'<span class="idx-name">{esc(mv.get("symbol",""))}</span>'
+            f'<span class="idx-price">{esc(mv.get("price","—"))}</span>'
+            f'<span class="idx-chg {cls}">{"▲" if chg>=0 else "▼"} {abs(chg):.1f}%</span>'
+            f'</div>'
+        )
+    if not movers:
+        movers = '<div class="empty-row">no movers above 3%</div>'
 
-    maxd = max([d[1] for d in a["by_day"]] or [1])
-    bars = "".join(
-        f'<div class="dbar"><span class="dl">{d[0][5:]}</span>'
-        f'<span class="dt"><i style="width:{max(d[1]/maxd*100,1)}%"></i>'
-        f'<b style="width:{max(d[2]/maxd*100,0.5)}%"></b></span>'
-        f'<span class="dn">{d[1]}<small> / {d[2]} IN</small></span></div>'
-        for d in a["by_day"])
+    # ── top stocks ────────────────────────────────────────────────────────
+    top_rows = ""
+    for stock, cnt in a["top"]:
+        top_rows += (
+            f'<div class="top-row">'
+            f'<span class="top-name">{esc(stock)}</span>'
+            f'<span class="top-cnt">{cnt}</span>'
+            f'</div>'
+        )
+    if not top_rows:
+        top_rows = '<div class="empty-row">no alerts yet</div>'
 
-    top = "".join(f'<tr><td>{esc(s)[:32]}</td><td class="n">{c}</td></tr>' for s, c in a["top"])
+    # ── recent alerts feed ───────────────────────────────────────────────
+    feed = ""
+    for r in a["recent"]:
+        region  = r.get("region", "IN")
+        reg_cls = "tag-in" if region == "IN" else "tag-gl"
+        reg_lbl = "IN" if region == "IN" else "GL"
+        chg     = r.get("change_pct", "")
+        chg_bit = f'<span class="feed-chg {"up" if chg and float(chg or 0)>=0 else "dn"}">{chg}%</span>' if chg else ""
+        feed += (
+            f'<div class="feed-item">'
+            f'<div class="feed-meta">'
+            f'<span class="feed-time">{esc(r.get("ts",""))}</span>'
+            f'<span class="feed-tag {reg_cls}">{reg_lbl}</span>'
+            f'<span class="feed-stock">{esc(r.get("stock",""))}</span>'
+            f'{chg_bit}'
+            f'</div>'
+            f'<div class="feed-title">{esc(r.get("title",""))[:110]}</div>'
+            f'</div>'
+        )
+    if not feed:
+        feed = '<div class="empty-row">no alerts recorded yet</div>'
 
-    recent = "".join(
-        f'<div class="rc"><span class="rt">{esc(r.get("ts",""))}</span>'
-        f'<span class="rs">{esc(r.get("stock",""))[:30]}</span>'
-        f'<span class="rg {"in" if r.get("region")=="IN" else "gl"}">{"IN" if r.get("region")=="IN" else "GL"}</span>'
-        f'<div class="rh">{esc(r.get("title",""))[:100]}</div></div>'
-        for r in a["recent"]) or '<div class="empty">no alerts recorded yet</div>'
+    # ── watchlist options ─────────────────────────────────────────────────
+    opts = "".join(
+        f'<option value="{esc(str(s.get("BSE Code","")))}">'
+        f'{esc(s.get("name",""))} ({esc(str(s.get("BSE Code","")))})</option>'
+        for s in sorted(wl, key=lambda x: x.get("name",""))
+    )
 
-    silent = a["silent_min"]
-    sil_cls = "bad" if (silent is not None and silent > 75) else "good"
-    sil_txt = f"{silent} min ago" if silent is not None else "unknown"
+    mem_pct = round(h["rss_mb"] / 6)
 
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="180">
-<title>Portfolio Radar — Live</title>
+<title>Portfolio Radar</title>
 <style>
-:root{{--bg:#0D1117;--sf:#151B23;--sf2:#1C242E;--ln:#28323E;--tx:#E6EDF3;--t2:#A9B8C6;--t3:#7A8B9B;
---ac:#4EC9D9;--up:#4CAF7D;--dn:#E05C5C;--wn:#E0A458;
---mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif;}}
-@media(prefers-color-scheme:light){{:root{{--bg:#F6F7F9;--sf:#FFF;--sf2:#EFF2F5;--ln:#DCE1E7;
---tx:#111820;--t2:#41505F;--t3:#6B7C8D;--ac:#0E7C8C;--up:#2E8B5B;--dn:#C0392F;--wn:#B7761F;}}}}
-*{{box-sizing:border-box}}
-body{{margin:0;background:var(--bg);color:var(--tx);font-family:var(--sans);font-size:15px;line-height:1.5}}
-.w{{max-width:1000px;margin:0 auto;padding:18px 14px 50px}}
-.hd{{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px;padding-bottom:12px;border-bottom:1px solid var(--ln)}}
-h1{{margin:0;font-size:19px;font-weight:650;letter-spacing:-.02em}}
-.st{{font-family:var(--mono);font-size:11px;color:var(--t3);margin-left:auto}}
-.badge{{font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 9px;border-radius:3px;
-background:{'rgba(76,175,125,.15)' if ok else 'rgba(224,92,92,.15)'};color:{'var(--up)' if ok else 'var(--dn)'}}}
-.strip{{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:1px;background:var(--ln);
-border:1px solid var(--ln);border-radius:5px;overflow:hidden;margin-top:16px}}
-.c{{background:var(--sf);padding:11px 13px}}
-.c .k{{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--t3);font-weight:600}}
-.c .v{{font-family:var(--mono);font-size:18px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}}
-.c .s{{font-size:11px;color:var(--t3)}}
+/* ── tokens ── */
+:root {{
+  --bg:    #080A0E;
+  --s1:    #0F1218;
+  --s2:    #141820;
+  --s3:    #1A2028;
+  --ln:    #1C242E;
+  --ln2:   #232D38;
+  --tx:    #DCE6F0;
+  --t2:    #6E8094;
+  --t3:    #3E5060;
+  --ac:    #00E8B8;
+  --up:    #36D68A;
+  --dn:    #F0485A;
+  --wn:    #F0A832;
+  --mono:  ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:  -apple-system,"Segoe UI",system-ui,sans-serif;
+  --r:     6px;
+}}
+@media (prefers-color-scheme: light) {{
+  :root:not([data-theme="dark"]) {{
+    --bg:  #F0F2F5;
+    --s1:  #FFFFFF;
+    --s2:  #F6F8FA;
+    --s3:  #EDF0F3;
+    --ln:  #DDE3EA;
+    --ln2: #D0D8E2;
+    --tx:  #0D1520;
+    --t2:  #4A5A6A;
+    --t3:  #8A9AAA;
+    --ac:  #007A62;
+    --up:  #1A8050;
+    --dn:  #C0283A;
+    --wn:  #A06010;
+  }}
+}}
+:root[data-theme="light"] {{
+  --bg:  #F0F2F5; --s1:  #FFFFFF; --s2:  #F6F8FA; --s3:  #EDF0F3;
+  --ln:  #DDE3EA; --ln2: #D0D8E2; --tx:  #0D1520;  --t2:  #4A5A6A;
+  --t3:  #8A9AAA; --ac:  #007A62; --up:  #1A8050;  --dn:  #C0283A; --wn:  #A06010;
+}}
+/* ── reset ── */
+*,*::before,*::after{{box-sizing:border-box;margin:0;padding:0}}
+body{{background:var(--bg);color:var(--tx);font-family:var(--sans);font-size:14px;
+  line-height:1.6;-webkit-font-smoothing:antialiased}}
+/* ── layout ── */
+.wrap{{max-width:940px;margin:0 auto;padding:28px 18px 72px}}
+/* ── header ── */
+.hdr{{display:flex;align-items:center;gap:12px;padding-bottom:24px;
+  border-bottom:1px solid var(--ln)}}
+.hdr-logo{{font-family:var(--mono);font-size:13px;font-weight:700;
+  letter-spacing:.12em;color:var(--tx);text-transform:uppercase}}
+.hdr-dot{{width:7px;height:7px;border-radius:50%;background:var(--ac);
+  box-shadow:0 0 8px var(--ac);flex-shrink:0}}
+.hdr-dot.off{{background:var(--dn);box-shadow:0 0 8px var(--dn)}}
+.hdr-status{{font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:.14em;color:{'var(--ac)' if ok else 'var(--dn)'}}}
+.hdr-ts{{font-family:var(--mono);font-size:11px;color:var(--t3);margin-left:auto}}
+/* ── section label ── */
+.sec{{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--t3);margin:36px 0 14px}}
+/* ── stat strip ── */
+.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;
+  background:var(--ln)}}
+.stat{{background:var(--s1);padding:16px 18px 14px}}
+.stat-lbl{{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--t3);font-weight:700}}
+.stat-val{{font-family:var(--mono);font-size:22px;font-weight:600;
+  margin-top:6px;font-variant-numeric:tabular-nums;line-height:1}}
+.stat-sub{{font-family:var(--mono);font-size:10.5px;color:var(--t2);margin-top:5px}}
 .good{{color:var(--up)}}.bad{{color:var(--dn)}}.warn{{color:var(--wn)}}
-h2{{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--t2);margin:26px 0 10px;font-weight:700}}
-.g{{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}}
-.card{{background:var(--sf);border:1px solid var(--ln);border-radius:5px;padding:14px}}
-.card h3{{margin:0 0 9px;font-size:12.5px;font-weight:650}}
-.ix{{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--sf2)}}
-.ix:last-child{{border:none}}
-.ix .nm{{font-size:13px;color:var(--t2);flex:1}}
-.ix .px{{font-family:var(--mono);font-size:13.5px;font-variant-numeric:tabular-nums}}
-.ix .ch{{font-family:var(--mono);font-size:12px;min-width:62px;text-align:right}}
+.dim{{color:var(--t3)}}
+/* ── two-col grid ── */
+.grid-2{{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--ln)}}
+.grid-3{{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--ln)}}
+@media(max-width:640px){{.grid-2,.grid-3{{grid-template-columns:1fr}}}}
+/* ── panel (borderless, background-distinguished) ── */
+.panel{{background:var(--s1);padding:20px 18px}}
+.panel-title{{font-family:var(--mono);font-size:10px;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--t3);margin-bottom:14px}}
+/* ── index / mover rows ── */
+.idx-row{{display:flex;align-items:baseline;gap:8px;padding:7px 0;
+  border-bottom:1px solid var(--s2)}}
+.idx-row:last-child{{border:none}}
+.idx-name{{font-size:13px;color:var(--t2);flex:1;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}}
+.idx-price{{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}}
+.idx-chg{{font-family:var(--mono);font-size:12px;min-width:72px;text-align:right;
+  font-variant-numeric:tabular-nums}}
 .up{{color:var(--up)}}.dn{{color:var(--dn)}}
-table{{width:100%;border-collapse:collapse;font-size:13px}}
-td{{padding:6px 0;border-bottom:1px solid var(--sf2);color:var(--t2)}}
-tr:last-child td{{border:none}}
-td.n{{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums;color:var(--tx)}}
-.dbar{{display:flex;align-items:center;gap:9px;margin:6px 0}}
-.dl{{font-family:var(--mono);font-size:11px;color:var(--t3);width:38px}}
-.dt{{flex:1;height:15px;background:var(--sf2);border-radius:3px;position:relative;overflow:hidden}}
-.dt i{{position:absolute;inset:0 auto 0 0;background:var(--ac);opacity:.75;border-radius:3px}}
-.dt b{{position:absolute;inset:0 auto 0 0;background:var(--wn);border-radius:3px}}
-.dn small{{color:var(--t3);font-weight:400}}
-.dbar .dn{{font-family:var(--mono);font-size:11.5px;width:82px;text-align:right;color:var(--tx)}}
-.rc{{padding:8px 0;border-bottom:1px solid var(--sf2)}}
-.rc:last-child{{border:none}}
-.rt{{font-family:var(--mono);font-size:11px;color:var(--t3);margin-right:7px}}
-.rs{{font-size:12.5px;font-weight:600}}
-.rg{{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border-radius:2px;margin-left:6px}}
-.rg.in{{background:rgba(224,164,88,.16);color:var(--wn)}}
-.rg.gl{{background:rgba(78,201,217,.14);color:var(--ac)}}
-.rh{{font-size:12px;color:var(--t2);margin-top:2px;line-height:1.45}}
-.empty{{color:var(--t3);font-size:12.5px;padding:8px 0}}
-.ft{{margin-top:26px;padding-top:12px;border-top:1px solid var(--ln);font-size:11.5px;color:var(--t3)}}
-.cb{{display:flex;align-items:center;gap:9px;margin:5px 0}}
-.cl{{font-family:var(--mono);font-size:11px;color:var(--t3);width:38px}}
-.ct{{flex:1;height:15px;background:var(--sf2);border-radius:3px;position:relative;overflow:hidden}}
-.ct i{{position:absolute;inset:0 auto 0 0;border-radius:3px}}
-.ct u{{position:absolute;top:0;bottom:0;width:2px;background:var(--wn);opacity:.85}}
-.cv{{font-family:var(--mono);font-size:11.5px;width:46px;text-align:right;font-variant-numeric:tabular-nums}}
-.kpi{{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px}}
-.kpi div{{flex:1;min-width:96px}}
-.kpi .k{{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--t3);font-weight:600}}
-.kpi .v{{font-family:var(--mono);font-size:21px;font-weight:600;margin-top:2px}}
-form{{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}}
-input,select{{background:var(--sf2);border:1px solid var(--ln);color:var(--tx);
-border-radius:4px;padding:7px 9px;font-size:13px;font-family:inherit;min-width:0}}
-input:focus,select:focus{{outline:2px solid var(--ac);outline-offset:-1px}}
-input.f{{flex:1;min-width:120px}}
-button{{background:var(--ac);color:#06222a;border:0;border-radius:4px;padding:7px 15px;
-font-size:12.5px;font-weight:650;cursor:pointer;font-family:inherit}}
-button:hover{{opacity:.88}}
-button.rm{{background:var(--dn);color:#fff}}
-select{{flex:1;min-width:150px}}
-.hint{{font-size:11.5px;color:var(--t3);margin-top:7px;line-height:1.55}}
-</style></head><body><div class="w">
+/* ── bar chart ── */
+.bar-row{{display:flex;align-items:center;gap:10px;padding:5px 0}}
+.bar-row.today .bar-lbl{{color:var(--ac)}}
+.bar-row.today .bar-val{{color:var(--tx)}}
+.bar-lbl{{font-family:var(--mono);font-size:10.5px;color:var(--t3);width:36px;flex-shrink:0}}
+.bar-track{{flex:1;height:12px;background:var(--s3);border-radius:2px;
+  position:relative;overflow:visible}}
+.bar-fill{{position:absolute;inset:0 auto 0 0;border-radius:2px;
+  background:var(--ac);opacity:.55}}
+.bar-fill.india{{opacity:.9}}
+.bar-fill.cost{{background:var(--ac);opacity:.6}}
+.bar-fill.over{{background:var(--dn);opacity:.7}}
+.bar-tgt{{position:absolute;top:-3px;bottom:-3px;width:1.5px;
+  background:var(--wn);opacity:.8}}
+.bar-val{{font-family:var(--mono);font-size:10.5px;color:var(--t2);
+  width:76px;text-align:right;font-variant-numeric:tabular-nums;flex-shrink:0}}
+.bar-val small{{color:var(--t3)}}
+/* ── cost kpis ── */
+.kpi-row{{display:flex;gap:0;background:var(--ln);margin-bottom:1px}}
+.kpi-item{{flex:1;background:var(--s1);padding:16px 18px}}
+.kpi-lbl{{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t3);font-weight:700}}
+.kpi-val{{font-family:var(--mono);font-size:24px;font-weight:600;
+  margin-top:5px;font-variant-numeric:tabular-nums;line-height:1}}
+/* ── top stocks ── */
+.top-row{{display:flex;align-items:baseline;gap:8px;padding:7px 0;
+  border-bottom:1px solid var(--s2)}}
+.top-row:last-child{{border:none}}
+.top-name{{font-size:13px;color:var(--t2);flex:1;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}}
+.top-cnt{{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums;color:var(--tx)}}
+/* ── alert feed ── */
+.feed-item{{padding:10px 0;border-bottom:1px solid var(--s2)}}
+.feed-item:last-child{{border:none}}
+.feed-meta{{display:flex;align-items:center;gap:8px;margin-bottom:4px}}
+.feed-time{{font-family:var(--mono);font-size:10.5px;color:var(--t3)}}
+.feed-tag{{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.1em;
+  padding:2px 6px;border-radius:2px}}
+.tag-in{{background:rgba(240,168,50,.12);color:var(--wn)}}
+.tag-gl{{background:rgba(0,232,184,.1);color:var(--ac)}}
+.feed-stock{{font-size:12px;font-weight:600;color:var(--tx)}}
+.feed-chg{{font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums}}
+.feed-title{{font-size:12.5px;color:var(--t2);line-height:1.45}}
+/* ── memory bar ── */
+.mem-bar{{height:4px;background:var(--s3);border-radius:2px;margin-top:8px;overflow:hidden}}
+.mem-fill{{height:100%;border-radius:2px;background:var(--ac);
+  width:{mem_pct}%;{'background:var(--wn)' if mem_pct>70 else ''}}}
+/* ── watchlist form ── */
+.form-row{{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}}
+input,select{{background:var(--s2);border:1px solid var(--ln2);color:var(--tx);
+  border-radius:var(--r);padding:8px 11px;font-size:13px;font-family:inherit;
+  min-width:0;transition:border-color .15s}}
+input:focus,select:focus{{outline:none;border-color:var(--ac)}}
+input.grow{{flex:1;min-width:140px}}
+input.w-bse{{width:110px}}
+input.w-sym{{width:120px}}
+button{{background:var(--ac);color:#001a14;border:0;border-radius:var(--r);
+  padding:8px 18px;font-size:12.5px;font-weight:700;cursor:pointer;
+  font-family:inherit;letter-spacing:.02em;transition:opacity .15s}}
+button:hover{{opacity:.82}}
+button.rm{{background:var(--s2);color:var(--dn);border:1px solid var(--dn)}}
+select{{flex:1;min-width:200px}}
+.hint{{font-size:11.5px;color:var(--t3);margin-top:10px;line-height:1.6}}
+/* ── footer ── */
+.footer{{margin-top:48px;padding-top:18px;border-top:1px solid var(--ln);
+  font-family:var(--mono);font-size:10.5px;color:var(--t3);
+  display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}}
+/* ── misc ── */
+.empty-row{{font-family:var(--mono);font-size:12px;color:var(--t3);padding:10px 0}}
+.note{{font-family:var(--mono);font-size:10.5px;color:var(--t3);
+  margin-top:12px;padding-top:12px;border-top:1px solid var(--ln);
+  line-height:1.6}}
+</style>
+</head>
+<body><div class="wrap">
 
-<div class="hd">
-  <h1>Portfolio Radar</h1>
-  <span class="badge">{'RUNNING' if ok else 'STOPPED'}</span>
-  <span class="st">updated {now} · refreshes every 3 min</span>
+<!-- header -->
+<div class="hdr">
+  <div class="hdr-dot {'on' if ok else 'off'}"></div>
+  <span class="hdr-logo">Portfolio Radar</span>
+  <span class="hdr-status">{status}</span>
+  <span class="hdr-ts">{now} · auto-refreshes 3 min</span>
 </div>
 
-<div class="strip">
-  <div class="c"><div class="k">Uptime</div><div class="v">{esc(h['uptime'] or '—')}</div><div class="s">since last restart</div></div>
-  <div class="c"><div class="k">Memory</div><div class="v">{h['rss_mb']}<span style="font-size:12px;color:var(--t3)"> / 600 MB</span></div><div class="s">{round(h['rss_mb']/6)}% of cap</div></div>
-  <div class="c"><div class="k">Host free</div><div class="v">{esc(h['mem_avail'])}<span style="font-size:12px;color:var(--t3)"> MB</span></div><div class="s">of {esc(h['mem_total'])} MB</div></div>
-  <div class="c"><div class="k">Last activity</div><div class="v {sil_cls}">{esc(sil_txt)}</div><div class="s">watchdog {'on' if h['watchdog'] else 'OFF'}</div></div>
-  <div class="c"><div class="k">Alerts today</div><div class="v">{a['today']}</div><div class="s">{a['today_in']} India</div></div>
-  <div class="c"><div class="k">Crashes 7d</div><div class="v {'bad' if h['oom_7d']!='0' else 'good'}">{esc(h['oom_7d'])}</div><div class="s">out-of-memory</div></div>
-</div>
-
-<h2>Market now</h2>
-<div class="g">
-  <div class="card"><h3>India</h3>{idx_rows(m.get('indices'))}</div>
-  <div class="card"><h3>Global</h3>{idx_rows(m.get('global_idx'))}</div>
-  <div class="card"><h3>Your movers · 3%+</h3><table>{movers}</table></div>
-</div>
-
-<h2>Alert volume · last 7 days</h2>
-<div class="card">{bars}
-  <div class="s" style="margin-top:9px;font-size:11.5px;color:var(--t3)">
-    Cyan is total, amber is the India share.</div>
-</div>
-
-<h2>AI spend {'· billed' if c.get('live') else '· estimated'}</h2>
-<div class="card">
-  <div class="kpi">
-    <div><div class="k">Today so far</div><div class="v">₹{c['today']}</div></div>
-    <div><div class="k">Daily average</div><div class="v {'bad' if c['over'] else 'good'}">₹{c['avg']}</div></div>
-    <div><div class="k">Your limit</div><div class="v" style="color:var(--wn)">₹{c['target']}</div></div>
-    {f'<div><div class="k">This month</div><div class="v">₹{c["mtd"]:,}</div></div>' if c.get('mtd') is not None else ''}
-    <div><div class="k">At this rate</div><div class="v">₹{c['month_projection']:,}<small style="font-size:11px;color:var(--t3)">/mo</small></div></div>
+<!-- stat strip -->
+<div class="sec">System</div>
+<div class="stats">
+  <div class="stat">
+    <div class="stat-lbl">Alerts today</div>
+    <div class="stat-val">{a['today']}</div>
+    <div class="stat-sub">{a['today_in']} India · {a['today']-a['today_in']} Global</div>
   </div>
-  {cost_bars}
-  <div class="hint">Amber line is your ₹{c['target']}/day limit; bars turn red above it.
-  {esc(c.get('note',''))}</div>
+  <div class="stat">
+    <div class="stat-lbl">Daily cost</div>
+    <div class="stat-val {'bad' if c['over'] else ''}">₹{c['avg']}</div>
+    <div class="stat-sub">₹{c['today']} today · ₹{c['month_projection']:,}/mo rate</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Memory</div>
+    <div class="stat-val {'warn' if h['rss_mb']>400 else ''}">{h['rss_mb']}</div>
+    <div class="stat-sub">MB · {mem_pct}% of 600 MB cap
+      <div class="mem-bar"><div class="mem-fill"></div></div>
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Last alert</div>
+    <div class="stat-val {sil_cls}">{sil_txt}</div>
+    <div class="stat-sub">watchdog {'active' if h['watchdog'] else '⚠ OFF'}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Uptime</div>
+    <div class="stat-val">{esc(h['uptime'] or '—')}</div>
+    <div class="stat-sub">since last restart</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">OOM crashes</div>
+    <div class="stat-val {'bad' if h['oom_7d']!='0' else 'good'}">{esc(h['oom_7d'])}</div>
+    <div class="stat-sub">last 7 days</div>
+  </div>
 </div>
 
-<h2>Detail</h2>
-<div class="g">
-  <div class="card"><h3>Most active stocks</h3><table>{top}</table></div>
-  <div class="card"><h3>Latest alerts</h3>{recent}</div>
+<!-- market now -->
+<div class="sec">Market now</div>
+<div class="grid-3">
+  <div class="panel">
+    <div class="panel-title">India</div>
+    {idx_rows(m.get('indices'))}
+  </div>
+  <div class="panel">
+    <div class="panel-title">Global</div>
+    {idx_rows(m.get('global_idx'))}
+  </div>
+  <div class="panel">
+    <div class="panel-title">Your movers · 3%+</div>
+    {movers}
+  </div>
 </div>
 
-<h2>Manage Indian watchlist</h2>
-<div class="card">
-  <h3>Tracking {len(wl)} Indian stocks</h3>
-  <form method="post" action="/edit">
+<!-- activity + cost -->
+<div class="sec">Activity</div>
+<div class="grid-2">
+  <div class="panel">
+    <div class="panel-title">Alert volume · 7 days</div>
+    {bars}
+    <div class="note">Bright = total · dim = India share</div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">AI spend {'· billed' if c.get('live') else '· estimated'}</div>
+    {cost_bars}
+    <div class="note">{esc(c.get('note',''))}</div>
+  </div>
+</div>
+
+<!-- detail -->
+<div class="sec">Detail</div>
+<div class="grid-2">
+  <div class="panel">
+    <div class="panel-title">Most active · 7 days</div>
+    {top_rows}
+  </div>
+  <div class="panel">
+    <div class="panel-title">Recent alerts</div>
+    {feed}
+  </div>
+</div>
+
+<!-- watchlist management -->
+<div class="sec">Indian watchlist · {len(wl)} stocks</div>
+<div class="panel">
+  <div class="panel-title">Add stock</div>
+  <form method="post" action="/edit" class="form-row">
     <input type="hidden" name="action" value="add">
-    <input class="f" type="text" name="name" placeholder="Company name" required>
-    <input type="text" name="bse_code" placeholder="BSE code" pattern="[0-9]+" required style="width:110px">
-    <input type="text" name="symbol" placeholder="NSE symbol" style="width:120px">
-    <button type="submit">Add stock</button>
+    <input class="grow" type="text" name="name" placeholder="Company name" required>
+    <input class="w-bse" type="text" name="bse_code" placeholder="BSE code" pattern="[0-9]+" required>
+    <input class="w-sym" type="text" name="symbol" placeholder="NSE symbol">
+    <button type="submit">Add</button>
   </form>
-  <form method="post" action="/edit" onsubmit="return confirm('Stop tracking this stock?')">
+</div>
+<div class="panel" style="margin-top:1px">
+  <div class="panel-title">Remove stock</div>
+  <form method="post" action="/edit" class="form-row"
+        onsubmit="return confirm('Stop tracking this stock?')">
     <input type="hidden" name="action" value="remove">
-    <select name="bse_code" required><option value="">Select a stock to remove…</option>{opts}</select>
+    <select name="bse_code" required>
+      <option value="">Select a stock to remove…</option>
+      {opts}
+    </select>
     <button class="rm" type="submit">Remove</button>
   </form>
-  <div class="hint">Changes save immediately and the bot restarts to pick them up (~30 seconds).
-  They're stored separately from the CSV so a code deploy can't overwrite them.</div>
+  <div class="hint">Changes take effect within ~30 seconds. Stored outside the CSV so deploys can't overwrite them.</div>
 </div>
 
-<div class="ft">Generated on the server every 15 minutes; this page reloads itself every 3 minutes.
-Prices from Yahoo Finance at generation time.</div>
+<div class="footer">
+  <span>Regenerated server-side every 15 min · prices from Yahoo Finance</span>
+  <span>Host {esc(h['mem_avail'])} MB free of {esc(h['mem_total'])} MB</span>
+</div>
+
 </div></body></html>"""
+
 
 
 def main():
