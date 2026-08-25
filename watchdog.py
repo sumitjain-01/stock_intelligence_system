@@ -42,6 +42,20 @@ RENOTIFY_MIN      = 60    # don't re-nag more than hourly during a long outage
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+# Intentional off window: midnight–6:30 AM IST (18:30–01:00 UTC)
+_OFF_START_UTC = (18, 30)
+_OFF_END_UTC   = ( 1,  0)
+
+
+def _in_off_window() -> bool:
+    """Return True if the current UTC time is inside the scheduled off window."""
+    now_utc = datetime.now(timezone.utc)
+    h, m = now_utc.hour, now_utc.minute
+    # window spans midnight UTC: [18:30, 24:00) ∪ [00:00, 01:00)
+    after_start  = (h, m) >= _OFF_START_UTC
+    before_end   = (h, m) <  _OFF_END_UTC
+    return after_start or before_end
+
 
 def _read_json(path, default):
     try:
@@ -113,6 +127,10 @@ def _overdue_briefings() -> list:
 
 def main():
     now = time.time()
+
+    if _in_off_window():
+        print("[watchdog] inside scheduled off window (midnight–6:30 AM IST) — skipping checks")
+        return
 
     late = _overdue_briefings()
     active   = _service_active()
