@@ -64,14 +64,16 @@ async def send_indian_eod_briefing():
     # this material, so reusing it is free and immune to a source going down
     # later in the day (BSE rate-limits this server). Only fall back to
     # re-fetching if nothing was recorded — e.g. first run after deploy.
-    todays_alerts = get_todays_alerts(region="IN")
+    # Look back 2 days: catches after-hours news from yesterday (post-6 PM
+    # filings, earnings after market close) that drives next-day stock moves.
+    recent_alerts = get_alerts_since(days=2, region="IN")
     bse_stats = {}
 
-    if todays_alerts:
-        print(f"  ♻️  Reusing {len(todays_alerts)} alerts already sent today")
-        stock_updates = as_stock_updates(todays_alerts)
+    if recent_alerts:
+        print(f"  ♻️  Reusing {len(recent_alerts)} Indian alerts (last 2 days)")
+        stock_updates = as_stock_updates(recent_alerts)
     else:
-        print("  ⚠️  No alerts recorded today — falling back to re-fetching sources")
+        print("  ⚠️  No alerts recorded in last 2 days — falling back to re-fetching sources")
         # BSE publishes ~1500 filings on a busy day at 50/page, so a re-fetch
         # must page deep; 5 pages only saw the last few minutes of the day.
         filings   = fetch_bse_filings(watchlist_bse_codes=watchlist_bse_codes,
