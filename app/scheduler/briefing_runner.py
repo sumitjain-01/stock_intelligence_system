@@ -23,7 +23,7 @@ from app.filters.duplicate_detector import is_duplicate
 from app.filters.materiality_filter import is_high_signal
 from app.filters.stock_matcher import matches_stock
 from app.ai.briefing_synthesizer import synthesize_briefing
-from app.store.sent_alerts import get_todays_alerts, as_stock_updates
+from app.store.sent_alerts import get_todays_alerts, get_alerts_since, as_stock_updates
 from app.store.watchlist import load_indian_watchlist
 from app.scheduler.dividend_digest import send_weekly_dividend_digest
 from app.telegram.bot_sender import send_message
@@ -159,14 +159,16 @@ async def send_global_morning_briefing():
 
     today        = datetime.now().strftime("%d %b %Y")
 
-    # Same reuse-first approach as the Indian brief — see send_indian_eod_briefing
-    todays_alerts = get_todays_alerts(region="GLOBAL")
+    # Look back 2 days so after-hours news from yesterday is included.
+    # (get_todays_alerts only returns today's date bucket — earnings announced
+    # at 5 PM yesterday would be missed in a 7:30 AM brief the next morning.)
+    recent_alerts = get_alerts_since(days=2, region="GLOBAL")
 
-    if todays_alerts:
-        print(f"  ♻️  Reusing {len(todays_alerts)} global alerts already sent today")
-        stock_updates = as_stock_updates(todays_alerts)
+    if recent_alerts:
+        print(f"  ♻️  Reusing {len(recent_alerts)} global alerts (last 2 days)")
+        stock_updates = as_stock_updates(recent_alerts)
     else:
-        print("  ⚠️  No global alerts recorded today — re-fetching Google News")
+        print("  ⚠️  No global alerts in last 2 days — re-fetching Google News")
         stock_updates = {}
         for stock in GLOBAL_WATCHLIST:
             try:
