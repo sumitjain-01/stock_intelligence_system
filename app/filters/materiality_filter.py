@@ -110,6 +110,21 @@ LOW_SIGNAL_KEYWORDS = [
 ]
 
 
+def is_high_signal_global(title: str) -> bool:
+    """
+    Stricter version for international/global news. BSE filing patterns are
+    irrelevant for global stocks, so we require a HIGH_SIGNAL_KEYWORDS match.
+    This blocks entertainment news, product announcements, analyst target tweaks,
+    and other noise that passes the looser Indian filter.
+    """
+    if not title:
+        return False
+    t = title.lower()
+    if any(kw in t for kw in LOW_SIGNAL_KEYWORDS):
+        return False
+    return any(kw in t for kw in HIGH_SIGNAL_KEYWORDS)
+
+
 def is_high_signal(title: str) -> bool:
     """
     Returns True if this news title is worth sending as an alert.

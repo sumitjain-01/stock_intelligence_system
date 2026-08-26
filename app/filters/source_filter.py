@@ -127,6 +127,53 @@ def is_high_signal(title: str) -> bool:
     return False
 
 
+def is_high_signal_global(title: str) -> bool:
+    """
+    Stricter materiality check for international news. Only financial events
+    that move stock prices are allowed — entertainment, product launches,
+    analyst target tweaks, and general corporate updates are blocked.
+    BSE filing pass-throughs do not apply here (irrelevant for global stocks).
+    """
+    GLOBAL_HIGH = [
+        # Earnings & results
+        "earnings", "results", "revenue", "profit", "loss", "ebitda",
+        "q1", "q2", "q3", "q4", "quarterly", "annual report",
+        "beats", "misses", "beat estimates", "missed estimates",
+        "raised guidance", "cuts guidance", "raises guidance",
+        # Corporate actions
+        "dividend", "buyback", "buy back", "split", "rights issue",
+        # M&A & strategy
+        "merger", "acquisition", "takeover", "joint venture",
+        "stake sale", "strategic review", "spin-off", "demerger",
+        # Leadership
+        "ceo", "chief executive", "chairman", "resignation", "appointed",
+        # Debt & credit
+        "default", "bankruptcy", "credit rating", "downgrade", "upgrade",
+        "debt restructur",
+        # Regulatory & legal
+        "fine", "penalty", "lawsuit", "sec charges", "doj",
+        "antitrust", "investigation", "sanction",
+        # Significant price/volume signals
+        "52-week high", "52-week low", "all-time high",
+        "short squeeze", "margin call",
+        # Orders & contracts (only large ones pass the junk filter upstream)
+        "contract", "awarded", "order worth", "deal worth",
+    ]
+    GLOBAL_LOW = [
+        "new show", "new series", "new season", "new film", "new movie",
+        "new song", "new album", "new content", "streaming",
+        "price target", "initiates", "overweight", "underweight",
+        "buy rating", "sell rating", "analyst",          # analyst notes — underlying event arrives separately
+        "shareholder letter", "conference keynote",
+    ]
+    if not title:
+        return False
+    t = title.lower()
+    if any(kw in t for kw in GLOBAL_LOW):
+        return False
+    return any(kw in t for kw in GLOBAL_HIGH)
+
+
 def is_quality_source(title: str, url: str = "") -> bool:
     """
     Used by hourly_runner for Google News articles.

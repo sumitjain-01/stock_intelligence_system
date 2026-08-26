@@ -41,7 +41,10 @@ WINDOW_HOURS    = 22   # how long to remember a sent story (resets past market d
 # scored 0.383-0.606, so the classes separate cleanly between 0.61 and 0.67.
 # 0.72 sits inside that gap with margin on the false-positive side, where the
 # cost of being wrong (suppressing real news) is higher.
-THRESHOLD       = 0.72  # cosine similarity above this = same story
+THRESHOLD         = 0.72  # cosine similarity above this = same story (Indian)
+THRESHOLD_GLOBAL  = 0.65  # stricter for global — measured gap between rewrites
+                           # (0.67-0.80) and distinct stories (0.38-0.61) leaves
+                           # room; 0.65 sits safely inside the separation gap.
 
 
 # ── Embedding API ─────────────────────────────────────────────────────────────
@@ -97,13 +100,17 @@ def _prune(entries: list) -> list:
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
-def is_same_story(stock_name: str, title: str) -> bool:
+def is_same_story(stock_name: str, title: str, global_stock: bool = False) -> bool:
     """
     Returns True if this title is about the same news story as a
     recently-sent alert for this stock (within the past WINDOW_HOURS).
 
+    global_stock=True uses a lower threshold (0.65) to suppress the heavier
+    volume of content-farm rewrites in international financial media.
+
     Fails open on API error so real news is never silently dropped.
     """
+    threshold = THRESHOLD_GLOBAL if global_stock else THRESHOLD
     store   = _load()
     entries = _prune(store.get(stock_name, []))
 
@@ -118,8 +125,8 @@ def is_same_story(stock_name: str, title: str) -> bool:
 
     for entry in entries:
         sim = _cosine(new_emb, entry["emb"])
-        if sim >= THRESHOLD:
-            print(f"  [StoryDedup] Same story ({sim:.2f}): '{title[:55]}' ~ '{entry['title'][:55]}'")
+        if sim >= threshold:
+            print(f"  [StoryDedup] Same story ({sim:.2f}≥{threshold}): '{title[:55]}' ~ '{entry['title'][:55]}'")
             return True
 
     return False

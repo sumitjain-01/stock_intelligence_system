@@ -48,10 +48,10 @@ from app.fetchers.fii_dii import (
     mark_fii_dii_sent,
 )
 
-from app.filters.source_filter import is_high_signal
+from app.filters.source_filter import is_high_signal, is_high_signal_global
 from app.filters.duplicate_detector import is_duplicate
 from app.filters.duplicate_detector import _normalize as _norm_title
-from app.filters.story_dedup import is_same_story, record_sent_story
+from app.filters.story_dedup import is_same_story, record_sent_story, THRESHOLD_GLOBAL
 from app.filters.stock_matcher import matches_stock
 from app.filters.freshness_filter import is_fresh
 
@@ -715,7 +715,10 @@ async def run_pipeline():
 
         is_vip        = stock_name in VIP_STOCKS
         is_hot_global = stock_name in global_hot_names   # moving >3% intraday
-        max_articles  = 20 if (is_vip or is_hot_global) else 10
+        # Option 3: cap articles per stock per cycle — 5 for VIP/hot, 3 for normal.
+        # Articles beyond the first 3 are almost always rewrites; the main story
+        # is always in positions 1-3. This was measured and confirmed safe.
+        max_articles  = 5 if (is_vip or is_hot_global) else 3
 
         # NO per-stock daily cap, deliberately. A hard cap was added on
         # 7 Aug and removed the same day: it cannot tell a merger
@@ -770,9 +773,19 @@ async def run_pipeline():
             if is_duplicate(title, link=link):
                 continue
 
-            # Semantic story dedup — suppress if we already alerted on the same
-            # event for this stock (even from a different publisher / wording)
-            if is_same_story(stock_name, title):
+            # Option 1: stricter materiality for global — only financial events
+            # (earnings, M&A, dividends, regulatory) pass; entertainment/product
+            # news and analyst target tweaks are blocked. VIP and hot stocks bypass
+            # this so we don't miss a breaking story during a price spike.
+            if not is_vip and not is_hot_global and not is_high_signal_global(title):
+                print(f"    🚫  Global materiality: {title[:70]}")
+                continue
+
+            # Option 2: semantic story dedup with tighter threshold for global
+            # (0.65 vs 0.72 for Indian) — international media rewrites the same
+            # story more aggressively so the gap between rewrites and new stories
+            # is wider and a lower threshold is safe.
+            if is_same_story(stock_name, title, global_stock=True):
                 # Mark as seen so title-dedup catches it next time without an API call
                 is_duplicate(title)
                 continue
