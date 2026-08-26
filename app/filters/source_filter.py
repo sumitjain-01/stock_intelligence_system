@@ -129,49 +129,34 @@ def is_high_signal(title: str) -> bool:
 
 def is_high_signal_global(title: str) -> bool:
     """
-    Stricter materiality check for international news. Only financial events
-    that move stock prices are allowed — entertainment, product launches,
-    analyst target tweaks, and general corporate updates are blocked.
-    BSE filing pass-throughs do not apply here (irrelevant for global stocks).
+    Global-specific filter: uses the same broad HIGH_SIGNAL_KEYWORDS as
+    is_high_signal() but adds a block list for non-financial topics that
+    flood international news (entertainment, politics, sport, lifestyle).
+    This is a blacklist approach — block specific junk, pass everything else
+    that would normally pass is_high_signal().
     """
-    GLOBAL_HIGH = [
-        # Earnings & results
-        "earnings", "results", "revenue", "profit", "loss", "ebitda",
-        "q1", "q2", "q3", "q4", "quarterly", "annual report",
-        "beats", "misses", "beat estimates", "missed estimates",
-        "raised guidance", "cuts guidance", "raises guidance",
-        # Corporate actions
-        "dividend", "buyback", "buy back", "split", "rights issue",
-        # M&A & strategy
-        "merger", "acquisition", "takeover", "joint venture",
-        "stake sale", "strategic review", "spin-off", "demerger",
-        # Leadership
-        "ceo", "chief executive", "chairman", "resignation", "appointed",
-        # Debt & credit
-        "default", "bankruptcy", "credit rating", "downgrade", "upgrade",
-        "debt restructur",
-        # Regulatory & legal
-        "fine", "penalty", "lawsuit", "sec charges", "doj",
-        "antitrust", "investigation", "sanction",
-        # Significant price/volume signals
-        "52-week high", "52-week low", "all-time high",
-        "short squeeze", "margin call",
-        # Orders & contracts (only large ones pass the junk filter upstream)
-        "contract", "awarded", "order worth", "deal worth",
-    ]
-    GLOBAL_LOW = [
+    GLOBAL_BLOCK = [
+        # Entertainment / streaming content
         "new show", "new series", "new season", "new film", "new movie",
-        "new song", "new album", "new content", "streaming",
-        "price target", "initiates", "overweight", "underweight",
-        "buy rating", "sell rating", "analyst",          # analyst notes — underlying event arrives separately
-        "shareholder letter", "conference keynote",
+        "new song", "new album", "new content", "now streaming",
+        "premieres", "box office", "oscar", "emmy", "grammy",
+        # Sports
+        "cricket", "football", "soccer", "nfl", "nba", "ipl", "test match",
+        "world cup", "tournament", "athlete", "footballer",
+        # General human-interest / politics not market-moving
+        "hospital fire", "newborns killed", "infants killed",
+        "modi reviews", "rahul gandhi", "kangana", "bollywood",
+        "farmer's family", "delhi man", "islamabad",
+        # Lifestyle / product launches unrelated to earnings
+        "launched at rs", "suv launched", "ev launched", "phev launched",
+        "life-saving advice", "safety tips",
     ]
     if not title:
         return False
     t = title.lower()
-    if any(kw in t for kw in GLOBAL_LOW):
+    if any(kw in t for kw in GLOBAL_BLOCK):
         return False
-    return any(kw in t for kw in GLOBAL_HIGH)
+    return is_high_signal(title)
 
 
 def is_quality_source(title: str, url: str = "") -> bool:
