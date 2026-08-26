@@ -42,9 +42,10 @@ WINDOW_HOURS    = 22   # how long to remember a sent story (resets past market d
 # 0.72 sits inside that gap with margin on the false-positive side, where the
 # cost of being wrong (suppressing real news) is higher.
 THRESHOLD         = 0.72  # cosine similarity above this = same story (Indian)
-THRESHOLD_GLOBAL  = 0.65  # stricter for global — measured gap between rewrites
+THRESHOLD_GLOBAL  = 0.60  # stricter for global — measured gap between rewrites
                            # (0.67-0.80) and distinct stories (0.38-0.61) leaves
-                           # room; 0.65 sits safely inside the separation gap.
+                           # room; 0.60 sits inside the gap with extra margin.
+                           # Lowered from 0.65 (Aug 26) — still getting duplicates.
 
 
 # ── Embedding API ─────────────────────────────────────────────────────────────
