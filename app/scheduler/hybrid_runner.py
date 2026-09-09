@@ -22,6 +22,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.fetchers.google_news import fetch_google_news
 from app.fetchers.bse_filings import fetch_bse_filings
+from app.fetchers.nse_filings import fetch_nse_filings
 from app.fetchers.corporate_actions import (
     fetch_corporate_actions,
     fetch_bse_financial_results,
@@ -246,6 +247,7 @@ async def run_pipeline():
 
     # ── Fetch Indian data sources (only when India runs) ─────────────────────
     bse_filings        = []
+    nse_filings        = []
     corporate_actions  = []
     financial_results  = []
     rss_news           = []
@@ -254,6 +256,16 @@ async def run_pipeline():
     if run_india:
         print("📥 Fetching BSE filings...")
         bse_filings = fetch_bse_filings()
+
+        # NSE filings as primary source (BSE API blocked on cloud IPs)
+        print("📥 Fetching NSE filings...")
+        _watchlist_symbols = []
+        for s in INDIAN_WATCHLIST:
+            _raw = s.get("symbol", "")
+            sym = "" if pd.isna(_raw) else str(_raw).strip().upper()
+            if sym and sym not in ("", "NAN", "N/A"):
+                _watchlist_symbols.append(sym)
+        nse_filings = fetch_nse_filings(watchlist_symbols=_watchlist_symbols)
 
         print("💰 Fetching corporate actions...")
         corporate_actions = fetch_corporate_actions(
@@ -299,14 +311,11 @@ async def run_pipeline():
         print(f"  Google News: {_gnews_total} articles for {_gnews_with}/{len(_india_search_list)} stocks")
 
         print(f"\n  BSE Filings       : {len(bse_filings)}")
+        print(f"  NSE Filings       : {len(nse_filings)}")
         print(f"  Corp Actions      : {len(corporate_actions)}")
         print(f"  Financial Results : {len(financial_results)}")
         print(f"  RSS Items         : {len(rss_news)}")
         print(f"  Google News India : {_gnews_total}")
-
-        # ── DEBUG: show what BSE codes came back in filings ──
-        filing_codes = list({str(f.get("bse_code","")).strip() for f in bse_filings})
-        print(f"\n  BSE codes in filings (sample): {filing_codes[:10]}")
 
 
     # ─────────────────────────────────────────────
@@ -388,6 +397,15 @@ async def run_pipeline():
             if filing_code == stock_bse_code:
                 matched_updates.append({
                     "source": "BSE Filing",
+                    "title":  filing["title"],
+                    "link":   filing["link"],
+                })
+
+        # ── Match NSE filings (by symbol) ──
+        for filing in nse_filings:
+            if filing.get("symbol", "").upper() == stock_symbol:
+                matched_updates.append({
+                    "source": "NSE Filing",
                     "title":  filing["title"],
                     "link":   filing["link"],
                 })
