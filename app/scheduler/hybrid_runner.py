@@ -249,6 +249,7 @@ async def run_pipeline():
     corporate_actions  = []
     financial_results  = []
     rss_news           = []
+    india_gnews        = {}   # stock_symbol → [articles]
 
     if run_india:
         print("📥 Fetching BSE filings...")
@@ -268,10 +269,40 @@ async def run_pipeline():
         print("📰 Fetching RSS news...")
         rss_news = fetch_rss_news()
 
+        # ── Google News search for Indian stocks ──────────────────────────
+        # BSE gets throttled often, so Google News acts as a backup source.
+        # Search using NSE symbol (e.g. "CAMS stock news") for each stock.
+        print("🔍 Fetching Google News for Indian stocks...")
+        _india_search_list = []
+        for s in INDIAN_WATCHLIST:
+            _raw = s.get("symbol", "")
+            sym = "" if pd.isna(_raw) else str(_raw).strip().upper()
+            if sym and sym not in ("", "NAN", "N/A"):
+                _india_search_list.append((s["name"], sym))
+
+        loop = asyncio.get_event_loop()
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            _gnews_futs = {
+                name: loop.run_in_executor(
+                    executor, fetch_google_news, f"{sym} stock news India"
+                )
+                for name, sym in _india_search_list
+            }
+            for name, fut in _gnews_futs.items():
+                try:
+                    india_gnews[name] = await fut
+                except Exception:
+                    india_gnews[name] = []
+
+        _gnews_total = sum(len(v) for v in india_gnews.values())
+        _gnews_with = sum(1 for v in india_gnews.values() if v)
+        print(f"  Google News: {_gnews_total} articles for {_gnews_with}/{len(_india_search_list)} stocks")
+
         print(f"\n  BSE Filings       : {len(bse_filings)}")
         print(f"  Corp Actions      : {len(corporate_actions)}")
         print(f"  Financial Results : {len(financial_results)}")
         print(f"  RSS Items         : {len(rss_news)}")
+        print(f"  Google News India : {_gnews_total}")
 
         # ── DEBUG: show what BSE codes came back in filings ──
         filing_codes = list({str(f.get("bse_code","")).strip() for f in bse_filings})
@@ -390,6 +421,17 @@ async def run_pipeline():
                     "source": rss["source"],
                     "title":  rss["title"],
                     "link":   rss["link"],
+                })
+
+        # ── Google News articles (searched per stock) ──
+        for gnart in india_gnews.get(stock_name, []):
+            if not is_fresh(gnart.get("published", ""), threshold_hours=48):
+                continue
+            if matches_stock(gnart["title"], stock_name, stock_symbol):
+                matched_updates.append({
+                    "source": "Google News",
+                    "title":  gnart["title"],
+                    "link":   gnart["link"],
                 })
 
         # Only print stocks with updates (reduces noise)

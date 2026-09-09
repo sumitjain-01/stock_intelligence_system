@@ -11,27 +11,51 @@ BUG FIXED:
 
 import requests
 import time
+import random
 
 
 BSE_HOME    = "https://www.bseindia.com"
 BSE_FILINGS_PAGE = "https://www.bseindia.com/corporates/ann.html"
 BSE_API_URL = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
 
-BROWSER_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept":           "application/json, text/plain, */*",
-    "Accept-Language":  "en-US,en;q=0.9",
-    "Accept-Encoding":  "gzip, deflate, br",
-    "sec-fetch-dest":   "empty",
-    "sec-fetch-mode":   "cors",
-    "sec-fetch-site":   "same-site",
-    "Referer":          BSE_FILINGS_PAGE,
-    "Origin":           BSE_HOME,
-}
+# ── UA rotation ──────────────────────────────────────────────────────────
+_USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+]
+
+_ACCEPT_LANGUAGES = [
+    "en-US,en;q=0.9",
+    "en-GB,en;q=0.9",
+    "en-IN,en;q=0.9",
+    "en-US,en;q=0.9,hi;q=0.8",
+    "en-GB,en-US;q=0.9,en;q=0.8",
+]
+
+# ── Cached session (persists across cycles, 10-min TTL) ──────────────────
+_cached_session = None          # requests.Session or None
+_cached_session_time = 0.0      # time.time() when created
+_SESSION_TTL = 600              # 10 minutes
+
+
+def _build_headers() -> dict:
+    """Return browser headers with a randomised UA and Accept-Language."""
+    return {
+        "User-Agent":       random.choice(_USER_AGENTS),
+        "Accept":           "application/json, text/plain, */*",
+        "Accept-Language":  random.choice(_ACCEPT_LANGUAGES),
+        "Accept-Encoding":  "gzip, deflate, br",
+        "Connection":       "keep-alive",
+        "sec-fetch-dest":   "empty",
+        "sec-fetch-mode":   "cors",
+        "sec-fetch-site":   "same-site",
+        "Referer":          BSE_FILINGS_PAGE,
+        "Origin":           BSE_HOME,
+    }
 
 
 def _clean_bse_code(raw) -> str:
@@ -60,14 +84,33 @@ def _clean_bse_code(raw) -> str:
 
 
 def _new_session() -> requests.Session:
-    """Fresh session warmed on the BSE homepage — BSE rejects cold clients."""
+    """
+    Fresh session warmed on BSE homepage + announcements page.
+
+    Cookie warming: visit homepage first, then the announcements page, so the
+    session picks up all cookies and BSE sees a proper Referer chain.
+    """
+    global _cached_session, _cached_session_time
+
+    # Reuse cached session if still fresh
+    if _cached_session is not None and (time.time() - _cached_session_time) < _SESSION_TTL:
+        return _cached_session
+
     session = requests.Session()
-    session.headers.update(BROWSER_HEADERS)
+    session.headers.update(_build_headers())
     try:
+        # Step 1: homepage — sets initial cookies
         session.get(BSE_HOME, timeout=15)
-        time.sleep(0.5)
+        time.sleep(random.uniform(0.5, 1.5))
+
+        # Step 2: announcements page — sets Referer chain + more cookies
+        session.get(BSE_FILINGS_PAGE, timeout=15)
+        time.sleep(random.uniform(0.5, 1.5))
     except Exception:
         pass
+
+    _cached_session = session
+    _cached_session_time = time.time()
     return session
 
 
@@ -115,7 +158,10 @@ def _fetch_page(session, params, page, tries=3):
             print(f"[BSE Filings] Page {page}: {type(e).__name__} (attempt {attempt+1}/{tries})")
 
         if attempt < tries - 1:
-            time.sleep(2.0 * (attempt + 1))
+            time.sleep(random.uniform(2.0, 4.0) * (attempt + 1))
+            # Invalidate cached session so _new_session() builds a fresh one
+            global _cached_session
+            _cached_session = None
             session = _new_session()      # fresh session shakes off throttling
 
     return None, 0, session
@@ -233,7 +279,7 @@ def fetch_bse_filings(
             print(f"[BSE Filings] Reached end of feed ({rows_seen}/{total_avail} rows)")
             break
 
-        time.sleep(0.3)   # be gentle — hammering makes throttling worse
+        time.sleep(random.uniform(1.0, 3.0))   # randomised — fixed intervals trigger fingerprinting
 
     # Coverage: did we actually see the whole day, or did BSE cut us off?
     complete = bool(total_avail) and rows_seen >= total_avail and pages_failed == 0
