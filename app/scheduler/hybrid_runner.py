@@ -297,7 +297,7 @@ async def run_pipeline():
                 _india_search_list.append((s["name"], sym))
 
         loop = asyncio.get_event_loop()
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        with ThreadPoolExecutor(max_workers=4) as executor:
             _gnews_futs = {
                 name: loop.run_in_executor(
                     executor, fetch_google_news, f"{sym} stock news India"

@@ -1,17 +1,31 @@
 import re
 import time
+import random
 import calendar
 import feedparser
 import requests
 from email.utils import formatdate
 from datetime import datetime, timezone
 
+_USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+]
+
 
 def fetch_google_news(stock_name):
+    # Small random delay to spread out concurrent requests
+    time.sleep(random.uniform(0.2, 1.0))
+
     query = stock_name.replace(" ", "+")
     url = f"https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
     headers = {
-        "User-Agent": "Mozilla/5.0"
+        "User-Agent": random.choice(_USER_AGENTS),
+        "Accept": "application/xml, text/xml, */*",
+        "Accept-Language": "en-US,en;q=0.9",
     }
 
     try:
@@ -21,32 +35,26 @@ def fetch_google_news(stock_name):
         return []
 
     articles = []
-    for entry in feed.entries[:10]:   # fetch 10 so freshness filter has enough to work with
-        # Prefer published_parsed (struct_time) → convert to RFC 2822 string
-        # Fallback to published string, then empty
+    for entry in feed.entries[:10]:
         published = ""
         if hasattr(entry, "published_parsed") and entry.published_parsed:
             try:
-                # calendar.timegm treats struct_time as UTC (feedparser always gives UTC)
                 published = formatdate(calendar.timegm(entry.published_parsed), usegmt=True)
             except Exception:
                 pass
         if not published and hasattr(entry, "published"):
             published = entry.published or ""
 
-        # Hard cut: skip articles older than 7 days at the fetcher level
         if published:
             try:
                 from email.utils import parsedate_to_datetime
                 pub_dt   = parsedate_to_datetime(published)
                 hours_old = (datetime.now(timezone.utc) - pub_dt).total_seconds() / 3600
-                if hours_old > 168:   # 7 days
+                if hours_old > 168:
                     continue
             except Exception:
-                pass  # unparseable date → let pipeline decide
+                pass
 
-        # Strip " - Source Name" suffix that Google News appends to every title
-        # e.g. "POSCO signs deal - Korea Herald" → "POSCO signs deal"
         raw_title   = entry.get("title", "")
         clean_title = re.sub(r"\s*-\s*[\w][\w\s]{2,50}$", "", raw_title).strip()
 
@@ -57,4 +65,3 @@ def fetch_google_news(stock_name):
         })
 
     return articles
-

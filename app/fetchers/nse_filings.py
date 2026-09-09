@@ -3,6 +3,9 @@ nse_filings.py
 --------------
 Fetches corporate announcements from NSE India API.
 Replaces BSE filings which are permanently blocked on cloud IPs.
+
+Anti-detection: randomised UA/headers, long session TTL, response caching
+to minimise API calls, randomised delays between retries.
 """
 
 import requests
@@ -18,11 +21,27 @@ _USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
 ]
 
+_ACCEPT_LANGUAGES = [
+    "en-US,en;q=0.9",
+    "en-IN,en;q=0.9",
+    "en-GB,en;q=0.9",
+    "en-US,en;q=0.9,hi;q=0.8",
+]
+
+# ── Session cache (reuse same session across cycles) ─────────────────────
 _cached_session = None
 _cached_session_time = 0.0
-_SESSION_TTL = 300
+_SESSION_TTL = 900  # 15 minutes — longer TTL = fewer new sessions
+
+# ── Response cache (avoid duplicate API calls within same cycle) ─────────
+_response_cache = None       # list of raw announcements
+_response_cache_time = 0.0
+_RESPONSE_CACHE_TTL = 600    # 10 minutes — filings don't change that fast
 
 
 def _new_session() -> requests.Session:
@@ -35,7 +54,7 @@ def _new_session() -> requests.Session:
     session.headers.update({
         "User-Agent": random.choice(_USER_AGENTS),
         "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Language": random.choice(_ACCEPT_LANGUAGES),
         "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
     })
 
@@ -56,69 +75,48 @@ def fetch_nse_filings(watchlist_symbols: list = None) -> list:
     Returns
     -------
     list of dicts with keys: company_name, title, link, bse_code (empty),
-    symbol, nse_symbol (for matching).
+    symbol.
     """
-    session = _new_session()
+    global _response_cache, _response_cache_time
 
-    today = datetime.now(IST).strftime("%d-%m-%Y")
-    params = {
-        "index": "equities",
-        "from_date": today,
-        "to_date": today,
-    }
+    # Return cached response if fresh enough
+    if _response_cache is not None and (time.time() - _response_cache_time) < _RESPONSE_CACHE_TTL:
+        data = _response_cache
+        print(f"[NSE Filings] {len(data)} announcements (cached)")
+    else:
+        data = _fetch_from_api()
+        if data is not None:
+            _response_cache = data
+            _response_cache_time = time.time()
+        else:
+            data = []
 
     filings = []
     watchlist_set = set(s.upper() for s in watchlist_symbols) if watchlist_symbols else None
 
-    for attempt in range(3):
-        try:
-            r = session.get(NSE_API_URL, params=params, timeout=30)
-            if r.status_code != 200:
-                print(f"[NSE Filings] HTTP {r.status_code} (attempt {attempt+1}/3)")
-                if attempt < 2:
-                    time.sleep(random.uniform(2, 4))
-                continue
+    for item in data:
+        symbol = str(item.get("symbol", "")).strip().upper()
+        company = str(item.get("sm_name", "")).strip()
+        desc = str(item.get("desc", "")).strip()
+        detail = str(item.get("attchmntText", "")).strip()
+        attachment = str(item.get("attchmntFile", "")).strip()
 
-            data = r.json()
-            if not isinstance(data, list):
-                print(f"[NSE Filings] Unexpected response type: {type(data)}")
-                break
+        if not symbol or not company:
+            continue
 
-            print(f"[NSE Filings] {len(data)} announcements today")
+        if watchlist_set and symbol not in watchlist_set:
+            continue
 
-            for item in data:
-                symbol = str(item.get("symbol", "")).strip().upper()
-                company = str(item.get("sm_name", "")).strip()
-                desc = str(item.get("desc", "")).strip()
-                detail = str(item.get("attchmntText", "")).strip()
-                attachment = str(item.get("attchmntFile", "")).strip()
+        title = detail if detail else desc
+        link = attachment if attachment else ""
 
-                if not symbol or not company:
-                    continue
-
-                if watchlist_set and symbol not in watchlist_set:
-                    continue
-
-                title = detail if detail else desc
-                link = attachment if attachment else ""
-
-                filings.append({
-                    "company_name": company,
-                    "title": title,
-                    "link": link,
-                    "bse_code": "",
-                    "symbol": symbol,
-                })
-
-            break
-
-        except Exception as e:
-            print(f"[NSE Filings] {type(e).__name__}: {e} (attempt {attempt+1}/3)")
-            if attempt < 2:
-                time.sleep(random.uniform(2, 4))
-                global _cached_session
-                _cached_session = None
-                session = _new_session()
+        filings.append({
+            "company_name": company,
+            "title": title,
+            "link": link,
+            "bse_code": "",
+            "symbol": symbol,
+        })
 
     if watchlist_set:
         print(f"[NSE Filings] {len(filings)} filings matched to watchlist")
@@ -126,6 +124,48 @@ def fetch_nse_filings(watchlist_symbols: list = None) -> list:
         print(f"[NSE Filings] {len(filings)} total filings fetched")
 
     return filings
+
+
+def _fetch_from_api() -> list | None:
+    """Single API call with retries. Returns list of announcements or None."""
+    global _cached_session
+
+    session = _new_session()
+    today = datetime.now(IST).strftime("%d-%m-%Y")
+    params = {
+        "index": "equities",
+        "from_date": today,
+        "to_date": today,
+    }
+
+    for attempt in range(3):
+        try:
+            # Randomised delay before request (looks more human)
+            if attempt > 0:
+                time.sleep(random.uniform(3, 6) * attempt)
+
+            r = session.get(NSE_API_URL, params=params, timeout=30)
+
+            if r.status_code != 200:
+                print(f"[NSE Filings] HTTP {r.status_code} (attempt {attempt+1}/3)")
+                _cached_session = None
+                session = _new_session()
+                continue
+
+            data = r.json()
+            if not isinstance(data, list):
+                print(f"[NSE Filings] Unexpected response type: {type(data)}")
+                return None
+
+            print(f"[NSE Filings] {len(data)} announcements today")
+            return data
+
+        except Exception as e:
+            print(f"[NSE Filings] {type(e).__name__}: {e} (attempt {attempt+1}/3)")
+            _cached_session = None
+            session = _new_session()
+
+    return None
 
 
 if __name__ == "__main__":
