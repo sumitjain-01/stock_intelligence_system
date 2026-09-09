@@ -15,10 +15,9 @@ import xml.etree.ElementTree as ET
 # ── WORKING NEWS RSS FEEDS ────────────────────
 # Removed Business Standard (403) and CNBC TV18 (400)
 NEWS_FEEDS = {
-    "Moneycontrol":   "https://www.moneycontrol.com/rss/business.xml",
     "Economic Times": "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
     "ET Markets":     "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms",
-    "Hindu Business": "https://www.thehindubusinessline.com/markets/rssfeeds/markets.xml",
+    "Livemint":       "https://www.livemint.com/rss/markets",
 }
 
 # ── TWITTER HANDLES ───────────────────────────
