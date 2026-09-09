@@ -338,10 +338,6 @@ async def run_pipeline():
         except Exception as e:
             print(f"  [Morning Digest Error] {e}")
 
-    if run_india:
-        _rtimes["india"] = time.time()
-        _save_region_times(_rtimes)
-
     print("\n🇮🇳 Checking Indian stock updates...")
     if not run_india:
         print("  ⏭️  Indian news on cooldown — skipping this cycle")
@@ -589,13 +585,13 @@ async def run_pipeline():
             print(f"  Insider Telegram Error: {e}")
 
 
+    if run_india:
+        _rtimes["india"] = time.time()
+        _save_region_times(_rtimes)
+
     # ─────────────────────────────────────────────
     #  🌍 GLOBAL STOCKS
     # ─────────────────────────────────────────────
-
-    if run_global:
-        _rtimes["global"] = time.time()
-        _save_region_times(_rtimes)
 
     print("\n🌍 Fetching global stock news concurrently...")
     if not run_global:
@@ -868,6 +864,10 @@ async def run_pipeline():
     except Exception as e:
         print(f"  [SEC] Pipeline error: {e}")
 
+
+    if run_global:
+        _rtimes["global"] = time.time()
+        _save_region_times(_rtimes)
 
     # ─────────────────────────────────────────────
     #  📊 FII/DII DAILY DIGEST  (sent once after 5:30pm IST)

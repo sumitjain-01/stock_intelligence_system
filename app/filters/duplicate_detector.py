@@ -9,10 +9,13 @@ import os
 import json
 import re
 import time
+import threading
 from datetime import date
 
 SEEN_FILE        = "data/seen_news.json"
 DAILY_CAP_FILE   = "data/daily_alert_caps.json"
+SEEN_TTL_SECONDS = 30 * 24 * 3600  # prune entries older than 30 days
+_lock            = threading.Lock()
 
 
 def _load_seen() -> dict:
@@ -28,9 +31,11 @@ def _load_seen() -> dict:
 
 def _save_seen(seen: dict):
     os.makedirs("data", exist_ok=True)
+    tmp = SEEN_FILE + ".tmp"
     try:
-        with open(SEEN_FILE, "w") as f:
+        with open(tmp, "w") as f:
             json.dump(seen, f)
+        os.replace(tmp, SEEN_FILE)
     except Exception as e:
         print(f"[Dedup] Save error: {e}")
 
@@ -46,37 +51,39 @@ def _normalize(title: str) -> str:
 def is_duplicate(title: str, ttl_hours: int = None, link: str = "") -> bool:
     """
     Returns True if this title OR PDF link was already seen before.
-    Articles are remembered permanently — never repeat.
-    ttl_hours parameter kept for compatibility but ignored.
-
-    Link dedup: if the same PDF attachment URL was already processed
-    (even with a different headline title), skip it — this prevents
-    BSE filings that attach the same PDF under multiple headlines
-    from generating multiple alerts.
+    Articles are remembered for 30 days then pruned.
+    Also marks the article as seen (for backwards compatibility).
     """
-    seen = _load_seen()
+    with _lock:
+        seen = _load_seen()
 
-    # ── Link-level dedup (PDF URL) ──────────────────────────────────
-    if link and ".pdf" in link.lower():
-        # Extract just the filename part as the key
-        pdf_key = "pdf::" + link.strip().split("?")[0]   # strip query params
-        if pdf_key in seen:
+        # Prune entries older than 30 days to prevent unbounded growth
+        cutoff = time.time() - SEEN_TTL_SECONDS
+        before = len(seen)
+        seen = {k: v for k, v in seen.items() if isinstance(v, (int, float)) and v > cutoff}
+        if len(seen) < before:
+            print(f"[Dedup] Pruned {before - len(seen)} old entries (>{30}d)")
+            _save_seen(seen)
+
+        # ── Link-level dedup (PDF URL) ──────────────────────────────────
+        if link and ".pdf" in link.lower():
+            pdf_key = "pdf::" + link.strip().split("?")[0]
+            if pdf_key in seen:
+                return True
+
+        # ── Title-level dedup ───────────────────────────────────────────
+        key = _normalize(title)
+        if key in seen:
             return True
-        # Will be saved below together with the title key
 
-    # ── Title-level dedup ───────────────────────────────────────────
-    key = _normalize(title)
-    if key in seen:
-        return True
-
-    # Mark both as seen permanently
-    ts = time.time()
-    seen[key] = ts
-    if link and ".pdf" in link.lower():
-        pdf_key = "pdf::" + link.strip().split("?")[0]
-        seen[pdf_key] = ts
-    _save_seen(seen)
-    return False
+        # Mark as seen
+        ts = time.time()
+        seen[key] = ts
+        if link and ".pdf" in link.lower():
+            pdf_key = "pdf::" + link.strip().split("?")[0]
+            seen[pdf_key] = ts
+        _save_seen(seen)
+        return False
 
 
 def _load_daily_caps() -> dict:

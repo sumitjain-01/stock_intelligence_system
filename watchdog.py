@@ -31,7 +31,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 from dotenv import load_dotenv
 load_dotenv(".env")
 
-from app.telegram.bot_sender import send_message
+from app.telegram.bot_sender import send_message, _send_sync_discord, DISCORD_WEBHOOK_URL
 
 LAST_ALERT_FILE = "data/last_alert_time.json"
 STATE_FILE      = "data/watchdog_state.json"
@@ -165,7 +165,11 @@ def main():
             asyncio.run(send_message(msg))
             print("[watchdog] notification sent")
         except Exception as e:
-            print(f"[watchdog] could not send notification: {e}")
+            print(f"[watchdog] Telegram failed, trying Discord fallback: {e}")
+            try:
+                _send_sync_discord(msg)
+            except Exception as e2:
+                print(f"[watchdog] Discord fallback also failed: {e2}")
         try:
             os.makedirs("data", exist_ok=True)
             with open(STATE_FILE, "w") as f:
@@ -195,7 +199,11 @@ def main():
         asyncio.run(send_message(msg))
         print("[watchdog] notification sent")
     except Exception as e:
-        print(f"[watchdog] could not send notification: {e}")
+        print(f"[watchdog] Telegram failed, trying Discord fallback: {e}")
+        try:
+            _send_sync_discord(msg)
+        except Exception as e2:
+            print(f"[watchdog] Discord fallback also failed: {e2}")
 
     try:
         os.makedirs("data", exist_ok=True)

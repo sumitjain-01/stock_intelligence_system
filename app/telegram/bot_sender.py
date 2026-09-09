@@ -7,6 +7,7 @@ The async wrapper is kept so hybrid_runner.py doesn't need changes.
 
 import os
 import re
+import time
 import requests
 
 # All secrets come from .env (see .env.example). Never hardcode tokens here.
@@ -77,23 +78,29 @@ def _send_sync_discord(text: str, webhook_url: str = "") -> bool:
 
     ok = True
     for chunk in chunks:
-        try:
-            resp = requests.post(
-                url,
-                json={"content": chunk, "flags": 4},   # flags=4 = suppress link embeds
-                timeout=15,
-            )
-            if resp.status_code not in (200, 204):
+        sent = False
+        for attempt in range(3):
+            try:
+                resp = requests.post(
+                    url,
+                    json={"content": chunk, "flags": 4},
+                    timeout=15,
+                )
+                if resp.status_code in (200, 204):
+                    sent = True
+                    break
                 print(f"[Discord] HTTP {resp.status_code}: {resp.text[:200]}")
-                ok = False
-        except Exception as e:
-            print(f"[Discord] Exception: {e}")
+            except Exception as e:
+                print(f"[Discord] Exception (attempt {attempt+1}/3): {e}")
+            if attempt < 2:
+                time.sleep(2)
+        if not sent:
             ok = False
     return ok
 
 
-def _send_sync(text: str, use_html: bool = True) -> bool:
-    """Core sync send function using requests."""
+def _send_sync(text: str, use_html: bool = True, _retries: int = 2) -> bool:
+    """Core sync send function using requests. Retries on network errors."""
     payload = {
         "chat_id":                  CHAT_ID,
         "text":                     text,
@@ -102,33 +109,37 @@ def _send_sync(text: str, use_html: bool = True) -> bool:
     if use_html:
         payload["parse_mode"] = "HTML"
 
-    try:
-        resp   = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            data=payload,
-            proxies=_TOR_PROXY,
-            timeout=30,
-        )
-        result = resp.json()
+    for attempt in range(_retries + 1):
+        try:
+            resp   = requests.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                data=payload,
+                proxies=_TOR_PROXY,
+                timeout=30,
+            )
+            result = resp.json()
 
-        if result.get("ok"):
-            return True
+            if result.get("ok"):
+                return True
 
-        error = result.get("description", "")
-        print(f"[Telegram] Error: {error}")
+            error = result.get("description", "")
+            print(f"[Telegram] Error: {error}")
 
-        # HTML parse error → retry as plain text
-        if use_html and ("parse" in error.lower() or "entity" in error.lower() or "can't parse" in error.lower()):
-            print("[Telegram] HTML parse failed — retrying as plain text")
-            clean = re.sub(r"<[^>]+>", "", text)
-            clean = clean.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-            return _send_sync(clean, use_html=False)
+            # HTML parse error → retry as plain text (not a network issue, don't count as retry)
+            if use_html and ("parse" in error.lower() or "entity" in error.lower() or "can't parse" in error.lower()):
+                print("[Telegram] HTML parse failed — retrying as plain text")
+                clean = re.sub(r"<[^>]+>", "", text)
+                clean = clean.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                return _send_sync(clean, use_html=False, _retries=0)
 
-        return False
+            return False
 
-    except Exception as e:
-        print(f"[Telegram] Exception: {e}")
-        return False
+        except Exception as e:
+            print(f"[Telegram] Exception (attempt {attempt+1}/{_retries+1}): {e}")
+            if attempt < _retries:
+                time.sleep(3)
+
+    return False
 
 
 async def send_message(text: str) -> bool:

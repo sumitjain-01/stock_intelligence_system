@@ -1,9 +1,10 @@
 
-openai
+openai==2.38.0
 python-telegram-bot
-apscheduler
+apscheduler==3.11.2
 aiohttp
 rapidfuzz
-feedparser
-python-dotenv
-pandas
+feedparser==6.0.12
+python-dotenv==1.2.2
+pandas==2.3.3
+beautifulsoup4==4.14.3

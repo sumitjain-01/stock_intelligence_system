@@ -30,8 +30,10 @@ import time
 import math
 import re
 import os.path
+import threading
 
 STORY_FILE      = "data/story_embeddings.json"
+_lock           = threading.Lock()
 WINDOW_HOURS    = 22   # how long to remember a sent story (resets past market day)
 # Lowered from 0.82 on 7 Aug 2026. Measured on a real cluster of Deutsche
 # Telekom headlines that were all the same two facts (merger scrapped,
@@ -87,9 +89,11 @@ def _load() -> dict:
 
 
 def _save(store: dict):
+    tmp = STORY_FILE + ".tmp"
     try:
-        with open(STORY_FILE, "w") as f:
+        with open(tmp, "w") as f:
             json.dump(store, f)
+        os.replace(tmp, STORY_FILE)
     except Exception as e:
         print(f"[StoryDedup] Save error: {e}")
 
@@ -106,17 +110,12 @@ def is_same_story(stock_name: str, title: str, global_stock: bool = False) -> bo
     Returns True if this title is about the same news story as a
     recently-sent alert for this stock (within the past WINDOW_HOURS).
 
-    global_stock=True uses a lower threshold (0.65) to suppress the heavier
+    global_stock=True uses a lower threshold (0.60) to suppress the heavier
     volume of content-farm rewrites in international financial media.
 
     Fails open on API error so real news is never silently dropped.
     """
     threshold = THRESHOLD_GLOBAL if global_stock else THRESHOLD
-    store   = _load()
-    entries = _prune(store.get(stock_name, []))
-
-    if not entries:
-        return False
 
     try:
         new_emb = _get_embedding(title)
@@ -124,11 +123,18 @@ def is_same_story(stock_name: str, title: str, global_stock: bool = False) -> bo
         print(f"  [StoryDedup] Embedding error (allowing article): {e}")
         return False
 
-    for entry in entries:
-        sim = _cosine(new_emb, entry["emb"])
-        if sim >= threshold:
-            print(f"  [StoryDedup] Same story ({sim:.2f}≥{threshold}): '{title[:55]}' ~ '{entry['title'][:55]}'")
-            return True
+    with _lock:
+        store   = _load()
+        entries = _prune(store.get(stock_name, []))
+
+        if not entries:
+            return False
+
+        for entry in entries:
+            sim = _cosine(new_emb, entry["emb"])
+            if sim >= threshold:
+                print(f"  [StoryDedup] Same story ({sim:.2f}≥{threshold}): '{title[:55]}' ~ '{entry['title'][:55]}'")
+                return True
 
     return False
 
@@ -139,11 +145,15 @@ def record_sent_story(stock_name: str, title: str):
     articles about the same event can be suppressed.
     Called AFTER an alert is confirmed sent.
     """
-    store   = _load()
-    entries = _prune(store.get(stock_name, []))
-
     try:
         emb = _get_embedding(title)
+    except Exception as e:
+        print(f"  [StoryDedup] Record error: {e}")
+        return
+
+    with _lock:
+        store   = _load()
+        entries = _prune(store.get(stock_name, []))
         entries.append({
             "title": title[:120],
             "emb":   emb,
@@ -152,5 +162,4 @@ def record_sent_story(stock_name: str, title: str):
         store[stock_name] = entries
         _save(store)
         print(f"  [StoryDedup] Stored embedding for '{title[:55]}'")
-    except Exception as e:
-        print(f"  [StoryDedup] Record error: {e}")
+
