@@ -36,7 +36,6 @@ def _new_session() -> requests.Session:
         "User-Agent": random.choice(_USER_AGENTS),
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Accept-Encoding": "gzip, deflate, br",
         "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
     })
 
