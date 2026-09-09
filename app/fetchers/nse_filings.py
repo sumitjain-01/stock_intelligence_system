@@ -39,11 +39,6 @@ def _new_session() -> requests.Session:
         "Accept-Encoding": "gzip, deflate, br",
         "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
     })
-    try:
-        session.get("https://www.nseindia.com", timeout=15)
-        time.sleep(random.uniform(0.5, 1.0))
-    except Exception:
-        pass
 
     _cached_session = session
     _cached_session_time = time.time()
