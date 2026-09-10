@@ -1,0 +1,335 @@
+"""
+heatmap.py
+----------
+Generates a portfolio heatmap image (PNG) from live NSE prices
+and sends it to Discord at market close.
+
+Uses Yahoo Finance chart API (same as indices.py) for prices.
+Uses Pillow for image generation — no matplotlib needed.
+"""
+
+import csv
+import io
+import math
+import os
+import time
+import random
+from datetime import datetime, timezone, timedelta
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import requests
+from PIL import Image, ImageDraw, ImageFont
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
+YH_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                  "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+}
+
+DISCORD_WEBHOOK_INDIA = os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
+
+WATCHLIST_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "indian_watchlist.csv")
+
+# ── Color scale ─────────────────────────────────────────────────────────
+def _color_for_pct(pct: float) -> tuple:
+    if pct >= 5:    return (5, 46, 22)
+    if pct >= 3:    return (20, 83, 45)
+    if pct >= 2:    return (22, 101, 52)
+    if pct >= 1:    return (21, 128, 61)
+    if pct >= 0.5:  return (22, 163, 74)
+    if pct > 0.1:   return (26, 92, 50)
+    if pct >= -0.1: return (31, 41, 55)
+    if pct >= -0.5: return (107, 33, 33)
+    if pct >= -1:   return (127, 29, 29)
+    if pct >= -2:   return (153, 27, 27)
+    if pct >= -3:   return (185, 28, 28)
+    if pct >= -4:   return (127, 29, 29)
+    return (69, 10, 10)
+
+
+def _text_color(pct: float) -> tuple:
+    if abs(pct) < 0.1:
+        return (148, 163, 184)
+    return (240, 240, 240)
+
+
+# ── Load watchlist ──────────────────────────────────────────────────────
+def _load_watchlist() -> list:
+    path = os.path.normpath(WATCHLIST_PATH)
+    stocks = []
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            sym = row.get("symbol", "").strip()
+            name = row.get("name", "").strip()
+            if sym:
+                stocks.append({"symbol": sym, "name": name})
+    return stocks
+
+
+# ── Fetch price from Yahoo ──────────────────────────────────────────────
+def _fetch_price(symbol: str) -> dict | None:
+    yahoo_sym = f"{symbol}.NS"
+    try:
+        r = requests.get(
+            YAHOO_CHART.format(yahoo_sym),
+            headers=YH_HEADERS,
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None
+        meta = r.json()["chart"]["result"][0]["meta"]
+        price = meta.get("regularMarketPrice")
+        prev = meta.get("previousClose") or meta.get("chartPreviousClose")
+        if not price or not prev:
+            return None
+        chg = price - prev
+        pct = (chg / prev) * 100.0
+        return {"price": price, "change": chg, "pct": pct}
+    except Exception:
+        return None
+
+
+def _fetch_all_prices(stocks: list) -> list:
+    results = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {}
+        for s in stocks:
+            time.sleep(random.uniform(0.05, 0.15))
+            futures[pool.submit(_fetch_price, s["symbol"])] = s
+
+        for future in as_completed(futures):
+            s = futures[future]
+            data = future.result()
+            if data:
+                results.append({
+                    "symbol": s["symbol"],
+                    "name": s["name"],
+                    **data,
+                })
+    results.sort(key=lambda x: x["pct"], reverse=True)
+    return results
+
+
+# ── Fetch indices ───────────────────────────────────────────────────────
+def _fetch_index(symbol: str, name: str) -> dict | None:
+    try:
+        r = requests.get(YAHOO_CHART.format(symbol), headers=YH_HEADERS, timeout=15)
+        if r.status_code != 200:
+            return None
+        meta = r.json()["chart"]["result"][0]["meta"]
+        price = meta.get("regularMarketPrice")
+        prev = meta.get("previousClose") or meta.get("chartPreviousClose")
+        if not price or not prev:
+            return None
+        chg = price - prev
+        pct = (chg / prev) * 100.0
+        return {"name": name, "price": price, "change": chg, "pct": pct}
+    except Exception:
+        return None
+
+
+# ── Generate heatmap image ──────────────────────────────────────────────
+def generate_heatmap(stocks: list, indices: list = None) -> bytes:
+    if not stocks:
+        return b""
+
+    n = len(stocks)
+    cols = 12
+    rows = math.ceil(n / cols)
+
+    cell_w = 105
+    cell_h = 68
+    header_h = 42
+    legend_h = 22
+    footer_h = 28
+    img_w = cols * cell_w + 2
+    img_h = header_h + legend_h + rows * cell_h + footer_h + 2
+
+    img = Image.new("RGB", (img_w, img_h), (15, 23, 42))
+    draw = ImageDraw.Draw(img)
+
+    try:
+        font_sym = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 11)
+        font_price = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 9)
+        font_chg = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 10)
+        font_pct = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 9)
+        font_header = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 13)
+        font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 9)
+        font_legend = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 8)
+    except OSError:
+        font_sym = font_price = font_chg = font_pct = font_header = font_small = font_legend = ImageFont.load_default()
+
+    # ── Header ──
+    draw.rectangle([0, 0, img_w, header_h], fill=(10, 15, 30))
+    draw.text((10, 12), "Sambhavna Portfolio", fill=(241, 245, 249), font=font_header)
+
+    if indices:
+        x_off = 260
+        for idx in indices:
+            sign = "+" if idx["pct"] >= 0 else ""
+            color = (34, 197, 94) if idx["pct"] >= 0 else (239, 68, 68)
+            label = f"{idx['name']}  {idx['price']:,.2f}  {sign}{idx['pct']:.2f}%"
+            draw.text((x_off, 14), label, fill=color, font=font_small)
+            x_off += 250
+
+    now = datetime.now(IST)
+    ts = now.strftime("%-d %b %Y • %-I:%M %p IST")
+    ts_w = draw.textlength(ts, font=font_small)
+    draw.text((img_w - ts_w - 10, 14), ts, fill=(148, 163, 184), font=font_small)
+
+    # ── Legend ──
+    ly = header_h
+    draw.rectangle([0, ly, img_w, ly + legend_h], fill=(10, 15, 30))
+    draw.text((10, ly + 5), "% Change", fill=(148, 163, 184), font=font_legend)
+    legend_colors = [
+        ((69, 10, 10), "<-4"),
+        ((127, 29, 29), "-3"),
+        ((153, 27, 27), "-2"),
+        ((185, 28, 28), "-1"),
+        ((31, 41, 55), "0"),
+        ((22, 163, 74), "+1"),
+        ((21, 128, 61), "+2"),
+        ((20, 83, 45), "+3"),
+        ((5, 46, 22), ">+4"),
+    ]
+    lx = 80
+    lw = 38
+    for clr, lbl in legend_colors:
+        draw.rectangle([lx, ly + 4, lx + lw, ly + 18], fill=clr)
+        tw = draw.textlength(lbl, font=font_legend)
+        draw.text((lx + (lw - tw) / 2, ly + 5), lbl, fill=(200, 200, 200), font=font_legend)
+        lx += lw
+
+    # ── Grid ──
+    grid_y = header_h + legend_h
+    up_count = dn_count = flat_count = 0
+
+    for i, s in enumerate(stocks):
+        col = i % cols
+        row = i // cols
+        x = 1 + col * cell_w
+        y = grid_y + row * cell_h
+
+        bg = _color_for_pct(s["pct"])
+        draw.rectangle([x, y, x + cell_w - 1, y + cell_h - 1], fill=bg)
+
+        tc = _text_color(s["pct"])
+        dim = (tc[0], tc[1], tc[2], 180) if len(tc) == 3 else tc
+
+        # Symbol
+        sym_text = s["symbol"]
+        sw = draw.textlength(sym_text, font=font_sym)
+        draw.text((x + (cell_w - sw) / 2, y + 5), sym_text, fill=tc, font=font_sym)
+
+        # Price
+        price_text = f"{s['price']:,.2f}"
+        pw = draw.textlength(price_text, font=font_price)
+        draw.text((x + (cell_w - pw) / 2, y + 20), price_text, fill=(200, 200, 210), font=font_price)
+
+        # Change
+        sign = "+" if s["change"] >= 0 else ""
+        chg_text = f"{sign}{s['change']:.2f}"
+        cw = draw.textlength(chg_text, font=font_chg)
+        draw.text((x + (cell_w - cw) / 2, y + 34), chg_text, fill=tc, font=font_chg)
+
+        # Pct
+        pct_text = f"({sign}{s['pct']:.2f}%)"
+        ptw = draw.textlength(pct_text, font=font_pct)
+        draw.text((x + (cell_w - ptw) / 2, y + 48), pct_text, fill=tc, font=font_pct)
+
+        if s["pct"] > 0.1:
+            up_count += 1
+        elif s["pct"] < -0.1:
+            dn_count += 1
+        else:
+            flat_count += 1
+
+    # ── Footer ──
+    fy = grid_y + rows * cell_h + 2
+    draw.rectangle([0, fy, img_w, img_h], fill=(10, 15, 30))
+    summary = f"Stocks: {n}    Advancing: {up_count}    Declining: {dn_count}    Flat: {flat_count}    Sorted by % Change"
+    draw.text((10, fy + 7), summary, fill=(148, 163, 184), font=font_small)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+# ── Send to Discord ─────────────────────────────────────────────────────
+def send_heatmap_discord(image_bytes: bytes, caption: str = "") -> bool:
+    webhook = DISCORD_WEBHOOK_INDIA
+    if not webhook:
+        print("[Heatmap] No Discord webhook configured")
+        return False
+
+    now = datetime.now(IST)
+    filename = f"heatmap_{now.strftime('%Y%m%d')}.png"
+
+    payload = {}
+    if caption:
+        payload["content"] = caption
+
+    try:
+        resp = requests.post(
+            webhook,
+            data=payload,
+            files={"file": (filename, image_bytes, "image/png")},
+            timeout=30,
+        )
+        if resp.status_code in (200, 204):
+            print(f"[Heatmap] Sent to Discord ({len(image_bytes)} bytes)")
+            return True
+        else:
+            print(f"[Heatmap] Discord HTTP {resp.status_code}: {resp.text[:200]}")
+            return False
+    except Exception as e:
+        print(f"[Heatmap] Discord error: {e}")
+        return False
+
+
+# ── Main entry point ────────────────────────────────────────────────────
+def generate_and_send_heatmap():
+    now = datetime.now(IST)
+    weekday = now.weekday()
+    if weekday >= 5:
+        print("[Heatmap] Weekend — skipping")
+        return
+
+    print(f"\n{'='*55}")
+    print(f"📊 Generating portfolio heatmap — {now.strftime('%d %b %Y %I:%M %p IST')}")
+    print(f"{'='*55}")
+
+    stocks = _load_watchlist()
+    print(f"[Heatmap] Loaded {len(stocks)} stocks from watchlist")
+
+    t0 = time.time()
+    priced = _fetch_all_prices(stocks)
+    elapsed = time.time() - t0
+    print(f"[Heatmap] Fetched prices for {len(priced)}/{len(stocks)} stocks in {elapsed:.1f}s")
+
+    if len(priced) < 10:
+        print("[Heatmap] Too few prices — aborting")
+        return
+
+    # Fetch NIFTY and SENSEX
+    indices = []
+    for sym, name in [("^NSEI", "NIFTY"), ("^BSESN", "SENSEX")]:
+        idx = _fetch_index(sym, name)
+        if idx:
+            indices.append(idx)
+
+    img = generate_heatmap(priced, indices)
+    print(f"[Heatmap] Image generated ({len(img)} bytes)")
+
+    up = sum(1 for s in priced if s["pct"] > 0.1)
+    dn = sum(1 for s in priced if s["pct"] < -0.1)
+    caption = f"📊 **Sambhavna Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+
+    send_heatmap_discord(img, caption)
+
+
+if __name__ == "__main__":
+    generate_and_send_heatmap()

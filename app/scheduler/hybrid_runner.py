@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.fetchers.google_news import fetch_google_news
+from app.fetchers.heatmap import generate_and_send_heatmap
 from app.fetchers.bse_filings import fetch_bse_filings
 from app.fetchers.nse_filings import fetch_nse_filings
 from app.fetchers.corporate_actions import (
@@ -1004,6 +1005,17 @@ def start_scheduler():
         misfire_grace_time=600,
     )
 
+    # Weekday 4:00 PM IST: portfolio heatmap to Discord
+    scheduler.add_job(
+        generate_and_send_heatmap,
+        "cron",
+        day_of_week="mon-fri",
+        hour=16,
+        minute=0,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+
     # Weekends (Sat–Sun): every 60 minutes — markets closed, low activity
     scheduler.add_job(
         lambda: asyncio.run(run_pipeline()),
@@ -1016,6 +1028,7 @@ def start_scheduler():
 
     print("✅ Scheduler started")
     print("   📅 Weekdays (Mon–Fri): every 15 minutes")
+    print("   📊 Weekdays 4:00 PM: portfolio heatmap to Discord")
     print("   📅 Weekends (Sat–Sun): every 60 minutes")
     print("▶️  Running first pipeline now...\n")
 
