@@ -22,6 +22,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.fetchers.google_news import fetch_google_news
 from app.fetchers.heatmap import generate_and_send_heatmap, generate_and_send_global_heatmap, generate_and_send_weekly_summary
+from app.fetchers.alert_stats import generate_and_send_alert_stats
 from app.fetchers.bse_filings import fetch_bse_filings
 from app.fetchers.nse_filings import fetch_nse_filings
 from app.fetchers.corporate_actions import (
@@ -1013,6 +1014,17 @@ def start_scheduler():
         misfire_grace_time=600,
     )
 
+    # 1st and 15th of month, 10:00 AM IST: alert stats summary
+    scheduler.add_job(
+        generate_and_send_alert_stats,
+        "cron",
+        day="1,15",
+        hour=10,
+        minute=0,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+
     # Saturday 5:00 PM IST: weekly performance summary (top gainers/losers)
     scheduler.add_job(
         generate_and_send_weekly_summary,
@@ -1039,6 +1051,7 @@ def start_scheduler():
     print("   📊 Weekdays 4:00 PM: India heatmap")
     print("   🌍 Mon–Sat 6:30 AM: global heatmap")
     print("   📈 Saturday 5:00 PM: weekly performance summary")
+    print("   📊 1st & 15th 10:00 AM: alert stats summary")
     print("   😴 Midnight–6:30 AM: night sleep (pipeline skipped)")
     print("   📅 Weekends (Sat–Sun): every 60 minutes")
     print("▶️  Running first pipeline now...\n")

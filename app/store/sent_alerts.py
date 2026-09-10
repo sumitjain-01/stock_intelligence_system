@@ -24,7 +24,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 STORE_FILE = "data/sent_alerts.json"
-KEEP_DAYS = 10   # >7 so the Friday weekly dividend digest always covers Mon–Fri
+KEEP_DAYS = 35   # ~1 month for monthly stats + weekly digest coverage
 IST = timezone(timedelta(hours=5, minutes=30))
 
 _lock = threading.Lock()
