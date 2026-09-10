@@ -31,6 +31,10 @@ YH_HEADERS = {
 DISCORD_WEBHOOK_INDIA = os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
 DISCORD_WEBHOOK_INTERNATIONAL = os.getenv("DISCORD_WEBHOOK_INTERNATIONAL", os.getenv("DISCORD_WEBHOOK_URL", ""))
 
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+SOCKS_PROXY = "socks5h://127.0.0.1:9050"
+
 INDIAN_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "indian_watchlist.csv")
 GLOBAL_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "global_watchlist.csv")
 
@@ -334,6 +338,43 @@ def send_heatmap_discord(image_bytes: bytes, caption: str = "", webhook_url: str
         return False
 
 
+# ── Send to Telegram ────────────────────────────────────────────────────
+def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("[Heatmap] No Telegram bot token/chat ID configured")
+        return False
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
+
+    now = datetime.now(IST)
+    filename = f"heatmap_{now.strftime('%Y%m%d')}.png"
+
+    data = {"chat_id": TELEGRAM_CHAT_ID}
+    if caption:
+        data["caption"] = caption
+
+    for attempt in range(3):
+        try:
+            resp = requests.post(
+                url,
+                data=data,
+                files={"photo": (filename, image_bytes, "image/png")},
+                proxies=proxies,
+                timeout=30,
+            )
+            if resp.status_code == 200:
+                print(f"[Heatmap] Sent to Telegram ({len(image_bytes)} bytes)")
+                return True
+            else:
+                print(f"[Heatmap] Telegram HTTP {resp.status_code}: {resp.text[:200]}")
+        except Exception as e:
+            print(f"[Heatmap] Telegram error (attempt {attempt+1}/3): {e}")
+        if attempt < 2:
+            time.sleep(2)
+    return False
+
+
 # ── Main entry point ────────────────────────────────────────────────────
 def generate_and_send_heatmap():
     now = datetime.now(IST)
@@ -370,9 +411,11 @@ def generate_and_send_heatmap():
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
-    caption = f"📊 **Sambhavna Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+    discord_caption = f"📊 **Sambhavna Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+    tg_caption = f"📊 Sambhavna Portfolio Heatmap — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
 
-    send_heatmap_discord(img, caption)
+    send_heatmap_discord(img, discord_caption)
+    send_heatmap_telegram(img, tg_caption)
 
 
 def generate_and_send_global_heatmap():
@@ -411,9 +454,11 @@ def generate_and_send_global_heatmap():
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
-    caption = f"🌍 **Global Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+    discord_caption = f"🌍 **Global Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+    tg_caption = f"🌍 Global Portfolio Heatmap — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
 
-    send_heatmap_discord(img, caption, webhook_url=DISCORD_WEBHOOK_INTERNATIONAL)
+    send_heatmap_discord(img, discord_caption, webhook_url=DISCORD_WEBHOOK_INTERNATIONAL)
+    send_heatmap_telegram(img, tg_caption)
 
 
 if __name__ == "__main__":
