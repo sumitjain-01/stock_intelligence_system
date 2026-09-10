@@ -71,25 +71,27 @@ def _load_watchlist() -> list:
 
 # ── Fetch price from Yahoo ──────────────────────────────────────────────
 def _fetch_price(symbol: str) -> dict | None:
-    yahoo_sym = f"{symbol}.NS"
-    try:
-        r = requests.get(
-            YAHOO_CHART.format(yahoo_sym),
-            headers=YH_HEADERS,
-            timeout=15,
-        )
-        if r.status_code != 200:
-            return None
-        meta = r.json()["chart"]["result"][0]["meta"]
-        price = meta.get("regularMarketPrice")
-        prev = meta.get("previousClose") or meta.get("chartPreviousClose")
-        if not price or not prev:
-            return None
-        chg = price - prev
-        pct = (chg / prev) * 100.0
-        return {"price": price, "change": chg, "pct": pct}
-    except Exception:
-        return None
+    for suffix in (".NS", ".BO"):
+        yahoo_sym = f"{symbol}{suffix}"
+        try:
+            r = requests.get(
+                YAHOO_CHART.format(yahoo_sym),
+                headers=YH_HEADERS,
+                timeout=15,
+            )
+            if r.status_code != 200:
+                continue
+            meta = r.json()["chart"]["result"][0]["meta"]
+            price = meta.get("regularMarketPrice")
+            prev = meta.get("previousClose") or meta.get("chartPreviousClose")
+            if not price or not prev:
+                continue
+            chg = price - prev
+            pct = (chg / prev) * 100.0
+            return {"price": price, "change": chg, "pct": pct}
+        except Exception:
+            continue
+    return None
 
 
 def _fetch_all_prices(stocks: list) -> list:
