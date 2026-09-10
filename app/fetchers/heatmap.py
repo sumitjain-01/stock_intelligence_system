@@ -29,8 +29,10 @@ YH_HEADERS = {
 }
 
 DISCORD_WEBHOOK_INDIA = os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
+DISCORD_WEBHOOK_INTERNATIONAL = os.getenv("DISCORD_WEBHOOK_INTERNATIONAL", os.getenv("DISCORD_WEBHOOK_URL", ""))
 
-WATCHLIST_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "indian_watchlist.csv")
+INDIAN_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "indian_watchlist.csv")
+GLOBAL_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "global_watchlist.csv")
 
 # ── Color scale ─────────────────────────────────────────────────────────
 def _color_for_pct(pct: float) -> tuple:
@@ -56,8 +58,8 @@ def _text_color(pct: float) -> tuple:
 
 
 # ── Load watchlist ──────────────────────────────────────────────────────
-def _load_watchlist() -> list:
-    path = os.path.normpath(WATCHLIST_PATH)
+def _load_watchlist(region: str = "india") -> list:
+    path = os.path.normpath(INDIAN_WATCHLIST if region == "india" else GLOBAL_WATCHLIST)
     stocks = []
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
@@ -94,13 +96,35 @@ def _fetch_price(symbol: str) -> dict | None:
     return None
 
 
-def _fetch_all_prices(stocks: list) -> list:
+def _fetch_price_global(symbol: str) -> dict | None:
+    try:
+        r = requests.get(
+            YAHOO_CHART.format(symbol),
+            headers=YH_HEADERS,
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None
+        meta = r.json()["chart"]["result"][0]["meta"]
+        price = meta.get("regularMarketPrice")
+        prev = meta.get("previousClose") or meta.get("chartPreviousClose")
+        if not price or not prev:
+            return None
+        chg = price - prev
+        pct = (chg / prev) * 100.0
+        return {"price": price, "change": chg, "pct": pct}
+    except Exception:
+        return None
+
+
+def _fetch_all_prices(stocks: list, region: str = "india") -> list:
+    fetch_fn = _fetch_price if region == "india" else _fetch_price_global
     results = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = {}
         for s in stocks:
             time.sleep(random.uniform(0.05, 0.15))
-            futures[pool.submit(_fetch_price, s["symbol"])] = s
+            futures[pool.submit(fetch_fn, s["symbol"])] = s
 
         for future in as_completed(futures):
             s = futures[future]
@@ -134,7 +158,7 @@ def _fetch_index(symbol: str, name: str) -> dict | None:
 
 
 # ── Generate heatmap image ──────────────────────────────────────────────
-def generate_heatmap(stocks: list, indices: list = None) -> bytes:
+def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna Portfolio") -> bytes:
     if not stocks:
         return b""
 
@@ -166,7 +190,7 @@ def generate_heatmap(stocks: list, indices: list = None) -> bytes:
 
     # ── Header ──
     draw.rectangle([0, 0, img_w, header_h], fill=(10, 15, 30))
-    draw.text((10, 12), "Sambhavna Portfolio", fill=(241, 245, 249), font=font_header)
+    draw.text((10, 12), title, fill=(241, 245, 249), font=font_header)
 
     if indices:
         x_off = 260
@@ -261,8 +285,8 @@ def generate_heatmap(stocks: list, indices: list = None) -> bytes:
 
 
 # ── Send to Discord ─────────────────────────────────────────────────────
-def send_heatmap_discord(image_bytes: bytes, caption: str = "") -> bool:
-    webhook = DISCORD_WEBHOOK_INDIA
+def send_heatmap_discord(image_bytes: bytes, caption: str = "", webhook_url: str = "") -> bool:
+    webhook = webhook_url or DISCORD_WEBHOOK_INDIA
     if not webhook:
         print("[Heatmap] No Discord webhook configured")
         return False
@@ -333,5 +357,50 @@ def generate_and_send_heatmap():
     send_heatmap_discord(img, caption)
 
 
+def generate_and_send_global_heatmap():
+    now = datetime.now(IST)
+    weekday = now.weekday()
+    # Skip Saturday morning (Friday US markets already captured by Friday 6:30 AM)
+    # and Sunday (no trading). Monday 6:30 AM captures Friday's close.
+    if weekday == 6:
+        print("[Heatmap Global] Sunday — skipping")
+        return
+
+    print(f"\n{'='*55}")
+    print(f"🌍 Generating global heatmap — {now.strftime('%d %b %Y %I:%M %p IST')}")
+    print(f"{'='*55}")
+
+    stocks = _load_watchlist(region="global")
+    print(f"[Heatmap Global] Loaded {len(stocks)} stocks from watchlist")
+
+    t0 = time.time()
+    priced = _fetch_all_prices(stocks, region="global")
+    elapsed = time.time() - t0
+    print(f"[Heatmap Global] Fetched prices for {len(priced)}/{len(stocks)} stocks in {elapsed:.1f}s")
+
+    if len(priced) < 5:
+        print("[Heatmap Global] Too few prices — aborting")
+        return
+
+    indices = []
+    for sym, name in [("^GSPC", "S&P 500"), ("^DJI", "DOW JONES")]:
+        idx = _fetch_index(sym, name)
+        if idx:
+            indices.append(idx)
+
+    img = generate_heatmap(priced, indices, title="Global Portfolio")
+    print(f"[Heatmap Global] Image generated ({len(img)} bytes)")
+
+    up = sum(1 for s in priced if s["pct"] > 0.1)
+    dn = sum(1 for s in priced if s["pct"] < -0.1)
+    caption = f"🌍 **Global Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+
+    send_heatmap_discord(img, caption, webhook_url=DISCORD_WEBHOOK_INTERNATIONAL)
+
+
 if __name__ == "__main__":
-    generate_and_send_heatmap()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "global":
+        generate_and_send_global_heatmap()
+    else:
+        generate_and_send_heatmap()
