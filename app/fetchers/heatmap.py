@@ -96,10 +96,28 @@ def _fetch_price(symbol: str) -> dict | None:
     return None
 
 
+_GLOBAL_YAHOO_MAP = {
+    "386":   "0386.HK",
+    "5406":  "5406.T",
+    "ERA":   "ERA.PA",
+    "TKMS":  "TKA.DE",
+    "HSCEI": "^HSCE",
+    "BP.":   "BP.L",
+    "TOU":   "TOU.TO",
+    "SGN":   "SGN.V",
+    "7731":  "7731.T",
+    "STO":   "STO.AX",
+    "SDF":   "SDF.DE",
+    "REP":   "REP.MC",
+    "2600":  "2600.HK",
+}
+
+
 def _fetch_price_global(symbol: str) -> dict | None:
+    yahoo_sym = _GLOBAL_YAHOO_MAP.get(symbol, symbol)
     try:
         r = requests.get(
-            YAHOO_CHART.format(symbol),
+            YAHOO_CHART.format(yahoo_sym),
             headers=YH_HEADERS,
             timeout=15,
         )
