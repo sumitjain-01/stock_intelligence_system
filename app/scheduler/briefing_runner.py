@@ -26,7 +26,7 @@ from app.ai.briefing_synthesizer import synthesize_briefing
 from app.store.sent_alerts import get_todays_alerts, get_alerts_since, as_stock_updates
 from app.store.watchlist import load_indian_watchlist
 from app.scheduler.dividend_digest import send_weekly_dividend_digest
-from app.telegram.bot_sender import send_message
+from app.telegram.bot_sender import send_message, send_india, send_international
 
 
 # ─────────────────────────────────────────────
@@ -148,7 +148,7 @@ async def send_indian_eod_briefing():
                 f"filings retrieved) — some corporate updates may be missing.</i>"
             )
 
-    await _send_long_message(message)
+    await _send_long_message(message, send_fn=send_india)
     print("✅ Indian EOD Briefing sent!")
 
 
@@ -216,7 +216,7 @@ async def send_global_morning_briefing():
             fallback_footer="⏰ Next briefing: Tomorrow 7:30 AM IST",
         )
 
-    await _send_long_message(message)
+    await _send_long_message(message, send_fn=send_international)
     print("✅ Global Morning Briefing sent!")
 
 
@@ -266,10 +266,11 @@ def _build_brief(region: str, flag: str, date_str: str, stock_updates: dict,
 #  HELPER: split message if over 4000 chars
 # ─────────────────────────────────────────────
 
-async def _send_long_message(text: str):
+async def _send_long_message(text: str, send_fn=None):
+    _send = send_fn or send_message
     MAX = 4000
     if len(text) <= MAX:
-        await send_message(text)
+        await _send(text)
         return
 
     lines  = text.split("\n")
@@ -278,7 +279,7 @@ async def _send_long_message(text: str):
 
     for line in lines:
         if len(chunk) + len(line) + 1 > MAX:
-            await send_message(chunk)
+            await _send(chunk)
             await asyncio.sleep(1)
             chunk = f"(continued {part})\n" + line + "\n"
             part += 1
@@ -286,7 +287,7 @@ async def _send_long_message(text: str):
             chunk += line + "\n"
 
     if chunk.strip():
-        await send_message(chunk)
+        await _send(chunk)
 
 
 # ─────────────────────────────────────────────
