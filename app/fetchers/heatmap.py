@@ -215,13 +215,13 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
     draw.text((20, 24), title, fill=(241, 245, 249), font=font_header)
 
     if indices:
-        x_off = 520
+        x_off = 460
         for idx in indices:
             sign = "+" if idx["pct"] >= 0 else ""
             color = (34, 197, 94) if idx["pct"] >= 0 else (239, 68, 68)
-            label = f"{idx['name']}  {idx['price']:,.2f}  {sign}{idx['pct']:.2f}%"
+            label = f"{idx['name']} {idx['price']:,.2f} {sign}{idx['pct']:.2f}%"
             draw.text((x_off, 28), label, fill=color, font=font_small)
-            x_off += 500
+            x_off += 380
 
     now = datetime.now(IST)
     ts = now.strftime("%-d %b %Y • %-I:%M %p IST")
@@ -400,7 +400,7 @@ def generate_and_send_heatmap():
 
     # Fetch NIFTY and SENSEX
     indices = []
-    for sym, name in [("^NSEI", "NIFTY"), ("^BSESN", "SENSEX")]:
+    for sym, name in [("^NSEI", "NIFTY"), ("^BSESN", "SENSEX"), ("^NSEBANK", "BANKNIFTY"), ("NIFTY_MIDCAP_100.NS", "MIDCAP"), ("^CNXSC", "SMALLCAP")]:
         idx = _fetch_index(sym, name)
         if idx:
             indices.append(idx)
