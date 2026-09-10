@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from apscheduler.schedulers.blocking import BlockingScheduler
 
 from app.fetchers.google_news import fetch_google_news
-from app.fetchers.heatmap import generate_and_send_heatmap, generate_and_send_global_heatmap
+from app.fetchers.heatmap import generate_and_send_heatmap, generate_and_send_global_heatmap, generate_and_send_weekly_summary
 from app.fetchers.bse_filings import fetch_bse_filings
 from app.fetchers.nse_filings import fetch_nse_filings
 from app.fetchers.corporate_actions import (
@@ -223,6 +223,12 @@ def _should_run_global(times: dict) -> bool:
 async def run_pipeline():
 
     _cycle_started = time.time()
+    now_ist = _dt.now(_IST)
+    _h, _m = now_ist.hour, now_ist.minute
+    if _h < 6 or (_h == 6 and _m < 30):
+        print(f"😴 Night sleep (midnight–6:30 AM IST) — skipping [{now_ist.strftime('%H:%M')}]")
+        return
+
     print(f"🚀 Pipeline started [{_dt.now().strftime('%Y-%m-%d %H:%M:%S')}]")
     alerts_sent = 0   # track how many alerts sent this run
 
@@ -258,9 +264,7 @@ async def run_pipeline():
         # Filings only during market hours (9 AM – 6 PM IST) to reduce API load
         _filing_hours = _indian_market_open() or (9 <= __import__("datetime").datetime.now(_IST).hour < 18)
         if _filing_hours:
-            print("📥 Fetching BSE filings...")
-            bse_filings = fetch_bse_filings()
-
+            # BSE permanently blocked Oracle Cloud IPs (Sep 2026) — skip
             print("📥 Fetching NSE filings...")
             _watchlist_symbols = []
             for s in INDIAN_WATCHLIST:
@@ -515,18 +519,11 @@ async def run_pipeline():
                 except Exception as e:
                     print(f"    PDF Error: {e}")
 
-            # ── Live price (BSE first, NSE fallback) ─
+            # ── Live price (NSE — BSE blocked since Sep 2026) ─
             price_data = {"price": "N/A", "change_pct": "N/A"}
-            try:
-                price_data = fetch_bse_price(stock_bse_code)
-            except Exception as e:
-                print(f"    BSE Price Error: {e}")
-
-            if price_data["price"] == "N/A" and stock_symbol:
+            if stock_symbol:
                 try:
                     price_data = fetch_nse_price(stock_symbol)
-                    if price_data["price"] != "N/A":
-                        print(f"    💹  NSE price used: ₹{price_data['price']} ({price_data['change_pct']}%)")
                 except Exception as e:
                     print(f"    NSE Price Error: {e}")
 
@@ -586,14 +583,8 @@ async def run_pipeline():
             print(f"  ⚠️  Duplicate deal: {title[:70]}")
             continue
 
-        # Fetch live price
         price_data = {"price": "N/A", "change_pct": "N/A"}
-        if bse_code:
-            try:
-                price_data = fetch_bse_price(bse_code)
-            except Exception:
-                pass
-        if price_data["price"] == "N/A" and sym:
+        if sym:
             try:
                 price_data = fetch_nse_price(sym)
             except Exception:
@@ -630,12 +621,7 @@ async def run_pipeline():
             continue
 
         price_data = {"price": "N/A", "change_pct": "N/A"}
-        if bse_code:
-            try:
-                price_data = fetch_bse_price(bse_code)
-            except Exception:
-                pass
-        if price_data["price"] == "N/A" and sym:
+        if sym:
             try:
                 price_data = fetch_nse_price(sym)
             except Exception:
@@ -1027,6 +1013,17 @@ def start_scheduler():
         misfire_grace_time=600,
     )
 
+    # Saturday 5:00 PM IST: weekly performance summary (top gainers/losers)
+    scheduler.add_job(
+        generate_and_send_weekly_summary,
+        "cron",
+        day_of_week="sat",
+        hour=17,
+        minute=0,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+
     # Weekends (Sat–Sun): every 60 minutes — markets closed, low activity
     scheduler.add_job(
         lambda: asyncio.run(run_pipeline()),
@@ -1039,8 +1036,10 @@ def start_scheduler():
 
     print("✅ Scheduler started")
     print("   📅 Weekdays (Mon–Fri): every 15 minutes")
-    print("   📊 Weekdays 4:00 PM: India heatmap to Discord")
-    print("   🌍 Mon–Sat 6:30 AM: global heatmap to Discord")
+    print("   📊 Weekdays 4:00 PM: India heatmap")
+    print("   🌍 Mon–Sat 6:30 AM: global heatmap")
+    print("   📈 Saturday 5:00 PM: weekly performance summary")
+    print("   😴 Midnight–6:30 AM: night sleep (pipeline skipped)")
     print("   📅 Weekends (Sat–Sun): every 60 minutes")
     print("▶️  Running first pipeline now...\n")
 

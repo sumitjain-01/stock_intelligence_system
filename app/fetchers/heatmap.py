@@ -343,7 +343,7 @@ def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
         print("[Heatmap] No Telegram bot token/chat ID configured")
         return False
 
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
     proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
 
     now = datetime.now(IST)
@@ -358,7 +358,7 @@ def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
             resp = requests.post(
                 url,
                 data=data,
-                files={"photo": (filename, image_bytes, "image/png")},
+                files={"document": (filename, image_bytes, "image/png")},
                 proxies=proxies,
                 timeout=30,
             )
@@ -460,9 +460,109 @@ def generate_and_send_global_heatmap():
     send_heatmap_telegram(img, tg_caption)
 
 
+def _fetch_weekly_change(symbol: str, region: str = "india") -> dict | None:
+    """Fetch 5-day price change from Yahoo Finance."""
+    if region == "india":
+        suffixes = [".NS", ".BO"]
+    else:
+        mapped = _GLOBAL_YAHOO_MAP.get(symbol, symbol)
+        suffixes = [("" if mapped != symbol else "")]
+        symbol = mapped
+
+    for suffix in suffixes:
+        yahoo_sym = f"{symbol}{suffix}" if suffix else symbol
+        try:
+            r = requests.get(
+                YAHOO_CHART.format(yahoo_sym),
+                headers=YH_HEADERS,
+                params={"range": "5d", "interval": "1d"},
+                timeout=15,
+            )
+            if r.status_code != 200:
+                continue
+            data = r.json()["chart"]["result"][0]
+            closes = data["indicators"]["quote"][0]["close"]
+            closes = [c for c in closes if c is not None]
+            if len(closes) < 2:
+                continue
+            first, last = closes[0], closes[-1]
+            pct = ((last - first) / first) * 100.0
+            return {"price": last, "pct": pct}
+        except Exception:
+            continue
+    return None
+
+
+def generate_and_send_weekly_summary():
+    """Saturday weekly performance summary — top 5 gainers and losers."""
+    now = datetime.now(IST)
+
+    print(f"\n{'='*55}")
+    print(f"📈 Generating weekly performance summary — {now.strftime('%d %b %Y')}")
+    print(f"{'='*55}")
+
+    stocks = _load_watchlist()
+    results = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {}
+        for s in stocks:
+            time.sleep(random.uniform(0.05, 0.15))
+            futures[pool.submit(_fetch_weekly_change, s["symbol"], "india")] = s
+        for future in as_completed(futures):
+            s = futures[future]
+            data = future.result()
+            if data:
+                results.append({"symbol": s["symbol"], "name": s["name"], **data})
+
+    if len(results) < 10:
+        print("[Weekly] Too few prices — aborting")
+        return
+
+    results.sort(key=lambda x: x["pct"], reverse=True)
+    gainers = results[:5]
+    losers = results[-5:][::-1]
+
+    lines = [f"📈 *Weekly Performance Summary* — Week ending {now.strftime('%-d %b %Y')}\n"]
+    lines.append("*🟢 Top 5 Gainers*")
+    for i, s in enumerate(gainers, 1):
+        lines.append(f"{i}. {s['name']} ({s['symbol']}) → +{s['pct']:.2f}%  ₹{s['price']:,.2f}")
+    lines.append("")
+    lines.append("*🔴 Top 5 Losers*")
+    for i, s in enumerate(losers, 1):
+        lines.append(f"{i}. {s['name']} ({s['symbol']}) → {s['pct']:.2f}%  ₹{s['price']:,.2f}")
+    lines.append(f"\n_Tracked: {len(results)} stocks_")
+
+    msg = "\n".join(lines)
+
+    # Send to Discord
+    discord_msg = msg.replace("*", "**").replace("_", "*")
+    if DISCORD_WEBHOOK_INDIA:
+        try:
+            requests.post(DISCORD_WEBHOOK_INDIA, json={"content": discord_msg}, timeout=30)
+            print("[Weekly] Sent to Discord")
+        except Exception as e:
+            print(f"[Weekly] Discord error: {e}")
+
+    # Send to Telegram
+    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+        tg_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
+        try:
+            requests.post(tg_url, data={
+                "chat_id": TELEGRAM_CHAT_ID,
+                "text": msg,
+                "parse_mode": "Markdown",
+            }, proxies=proxies, timeout=30)
+            print("[Weekly] Sent to Telegram")
+        except Exception as e:
+            print(f"[Weekly] Telegram error: {e}")
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "global":
         generate_and_send_global_heatmap()
+    elif len(sys.argv) > 1 and sys.argv[1] == "weekly":
+        generate_and_send_weekly_summary()
     else:
         generate_and_send_heatmap()
