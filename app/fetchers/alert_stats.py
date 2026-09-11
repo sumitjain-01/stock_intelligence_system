@@ -17,10 +17,7 @@ from app.fetchers.openai_cost import fetch_costs
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 SOCKS_PROXY = "socks5h://127.0.0.1:9050"
-DISCORD_WEBHOOK_INDIA = os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
 
 
 def _get_month_alerts(days: int = 30) -> list:
@@ -101,13 +98,15 @@ def generate_alert_stats(days: int = 30) -> str:
 
 
 def send_stats_telegram(msg: str) -> bool:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID or not msg:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    chat = os.getenv("TELEGRAM_CHAT_ID", "")
+    if not token or not chat or not msg:
         return False
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
     proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
     try:
         resp = requests.post(url, data={
-            "chat_id": TELEGRAM_CHAT_ID,
+            "chat_id": chat,
             "text": msg,
             "parse_mode": "Markdown",
         }, proxies=proxies, timeout=30)
@@ -118,7 +117,7 @@ def send_stats_telegram(msg: str) -> bool:
 
 
 def send_stats_discord(msg: str) -> bool:
-    webhook = DISCORD_WEBHOOK_INDIA
+    webhook = os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
     if not webhook or not msg:
         return False
     discord_msg = msg.replace("*", "**").replace("_", "*")

@@ -28,11 +28,18 @@ YH_HEADERS = {
                   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 }
 
-DISCORD_WEBHOOK_INDIA = os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
-DISCORD_WEBHOOK_INTERNATIONAL = os.getenv("DISCORD_WEBHOOK_INTERNATIONAL", os.getenv("DISCORD_WEBHOOK_URL", ""))
+def _discord_webhook_india():
+    return os.getenv("DISCORD_WEBHOOK_INDIA", os.getenv("DISCORD_WEBHOOK_URL", ""))
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+def _discord_webhook_international():
+    return os.getenv("DISCORD_WEBHOOK_INTERNATIONAL", os.getenv("DISCORD_WEBHOOK_URL", ""))
+
+def _tg_token():
+    return os.getenv("TELEGRAM_BOT_TOKEN", "")
+
+def _tg_chat():
+    return os.getenv("TELEGRAM_CHAT_ID", "")
+
 SOCKS_PROXY = "socks5h://127.0.0.1:9050"
 
 INDIAN_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "indian_watchlist.csv")
@@ -307,7 +314,7 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
 
 # ── Send to Discord ─────────────────────────────────────────────────────
 def send_heatmap_discord(image_bytes: bytes, caption: str = "", webhook_url: str = "") -> bool:
-    webhook = webhook_url or DISCORD_WEBHOOK_INDIA
+    webhook = webhook_url or _discord_webhook_india()
     if not webhook:
         print("[Heatmap] No Discord webhook configured")
         return False
@@ -339,17 +346,18 @@ def send_heatmap_discord(image_bytes: bytes, caption: str = "", webhook_url: str
 
 # ── Send to Telegram ────────────────────────────────────────────────────
 def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+    token, chat = _tg_token(), _tg_chat()
+    if not token or not chat:
         print("[Heatmap] No Telegram bot token/chat ID configured")
         return False
 
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendDocument"
+    url = f"https://api.telegram.org/bot{token}/sendDocument"
     proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
 
     now = datetime.now(IST)
     filename = f"heatmap_{now.strftime('%Y%m%d')}.png"
 
-    data = {"chat_id": TELEGRAM_CHAT_ID}
+    data = {"chat_id": chat}
     if caption:
         data["caption"] = caption
 
@@ -456,7 +464,7 @@ def generate_and_send_global_heatmap():
     discord_caption = f"🌍 **Global Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
     tg_caption = f"🌍 Global Portfolio Heatmap — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
 
-    send_heatmap_discord(img, discord_caption, webhook_url=DISCORD_WEBHOOK_INTERNATIONAL)
+    send_heatmap_discord(img, discord_caption, webhook_url=_discord_webhook_international())
     send_heatmap_telegram(img, tg_caption)
 
 
@@ -536,20 +544,22 @@ def generate_and_send_weekly_summary():
 
     # Send to Discord
     discord_msg = msg.replace("*", "**").replace("_", "*")
-    if DISCORD_WEBHOOK_INDIA:
+    webhook = _discord_webhook_india()
+    if webhook:
         try:
-            requests.post(DISCORD_WEBHOOK_INDIA, json={"content": discord_msg}, timeout=30)
+            requests.post(webhook, json={"content": discord_msg}, timeout=30)
             print("[Weekly] Sent to Discord")
         except Exception as e:
             print(f"[Weekly] Discord error: {e}")
 
     # Send to Telegram
-    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
-        tg_url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    token, chat = _tg_token(), _tg_chat()
+    if token and chat:
+        tg_url = f"https://api.telegram.org/bot{token}/sendMessage"
         proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
         try:
             requests.post(tg_url, data={
-                "chat_id": TELEGRAM_CHAT_ID,
+                "chat_id": chat,
                 "text": msg,
                 "parse_mode": "Markdown",
             }, proxies=proxies, timeout=30)
