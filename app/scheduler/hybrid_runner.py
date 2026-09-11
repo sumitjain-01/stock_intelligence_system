@@ -1003,13 +1003,13 @@ def start_scheduler():
         misfire_grace_time=600,
     )
 
-    # Weekday 6:35 AM IST: global portfolio heatmap (5 min after bot start to avoid miss)
+    # Weekday 6:40 AM IST: global portfolio heatmap (10 min after bot start to avoid miss)
     scheduler.add_job(
         generate_and_send_global_heatmap,
         "cron",
         day_of_week="mon-sat",
         hour=6,
-        minute=35,
+        minute=40,
         max_instances=1,
         misfire_grace_time=600,
     )
@@ -1049,7 +1049,7 @@ def start_scheduler():
     print("✅ Scheduler started")
     print("   📅 Weekdays (Mon–Fri): every 15 minutes")
     print("   📊 Weekdays 4:00 PM: India heatmap")
-    print("   🌍 Mon–Sat 6:35 AM: global heatmap")
+    print("   🌍 Mon–Sat 6:40 AM: global heatmap")
     print("   📈 Saturday 5:00 PM: weekly performance summary")
     print("   📊 1st & 15th 10:00 AM: alert stats summary")
     print("   😴 Midnight–6:30 AM: night sleep (pipeline skipped)")
