@@ -80,14 +80,14 @@ def generate_alert_stats(days: int = 30) -> str:
 
     lines.append(f"*🔥 Top 10 Noisiest Stocks*")
     for i, (stock, count) in enumerate(top_10, 1):
-        bar = "█" * min(count // 2, 15)
-        lines.append(f"{i}. {stock} — {count} alerts {bar}")
+        lines.append(f"{i}. {stock} — {count}")
 
-    lines.append(f"\n*🔇 Quiet Stocks ({len(quiet)})*")
+    lines.append(f"\n*🔇 Quiet Stocks* ({len(quiet)})")
     if quiet:
-        lines.append(f"≤1 alert: {', '.join(sorted(quiet)[:15])}")
-        if len(quiet) > 15:
-            lines.append(f"  ...and {len(quiet) - 15} more")
+        names = ', '.join(sorted(quiet)[:10])
+        lines.append(names)
+        if len(quiet) > 10:
+            lines.append(f"+ {len(quiet) - 10} more")
 
     lines.append(f"\n*📰 Source Breakdown*")
     for source, count in source_counts.most_common(8):
