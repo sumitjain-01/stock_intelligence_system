@@ -227,6 +227,9 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
             font_idx_val = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
         except OSError:
             font_idx_name = font_idx_val = font_small
+        ts_w_est = 250
+        avail_w = img_w - 460 - ts_w_est
+        gap = min(390, avail_w // max(len(indices), 1))
         x_off = 460
         for idx in indices:
             sign = "+" if idx["pct"] >= 0 else ""
@@ -236,7 +239,7 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
             draw.text((x_off, 26), name_text, fill=(220, 230, 255), font=font_idx_name)
             nw = draw.textlength(name_text, font=font_idx_name)
             draw.text((x_off + nw, 26), val_text, fill=color, font=font_idx_val)
-            x_off += 390
+            x_off += gap
 
     now = datetime.now(IST)
     ts = now.strftime("%-d %b %Y • %-I:%M %p IST")
