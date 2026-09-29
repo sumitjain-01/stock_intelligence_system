@@ -171,17 +171,26 @@ def _fetch_all_prices(stocks: list, region: str = "india") -> list:
 # ── Fetch indices ───────────────────────────────────────────────────────
 def _fetch_index(symbol: str, name: str) -> dict | None:
     try:
-        r = requests.get(YAHOO_CHART.format(symbol), headers=YH_HEADERS, timeout=15)
+        url = YAHOO_CHART.format(symbol).replace("range=1d", "range=5d")
+        r = requests.get(url, headers=YH_HEADERS, timeout=15)
         if r.status_code != 200:
             return None
-        meta = r.json()["chart"]["result"][0]["meta"]
+        data = r.json()["chart"]["result"][0]
+        meta = data["meta"]
         price = meta.get("regularMarketPrice")
-        prev = meta.get("previousClose") or meta.get("chartPreviousClose")
-        if not price or not prev:
+        if not price:
             return None
-        chg = price - prev
-        pct = (chg / prev) * 100.0
-        return {"name": name, "price": price, "change": chg, "pct": pct}
+        pct = meta.get("regularMarketChangePercent")
+        if pct is not None:
+            chg = price * pct / (100.0 + pct)
+            return {"name": name, "price": price, "change": chg, "pct": pct}
+        closes = data["indicators"]["quote"][0].get("close", [])
+        valid = [c for c in closes[:-1] if c is not None]
+        if valid:
+            prev = valid[-1]
+            chg = price - prev
+            return {"name": name, "price": price, "change": chg, "pct": (chg / prev) * 100.0}
+        return None
     except Exception:
         return None
 
