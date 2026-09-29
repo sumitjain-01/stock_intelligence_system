@@ -222,13 +222,21 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
     draw.text((20, 24), title, fill=(241, 245, 249), font=font_header)
 
     if indices:
+        try:
+            font_idx_name = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+            font_idx_val = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+        except OSError:
+            font_idx_name = font_idx_val = font_small
         x_off = 460
         for idx in indices:
             sign = "+" if idx["pct"] >= 0 else ""
-            color = (34, 197, 94) if idx["pct"] >= 0 else (239, 68, 68)
-            label = f"{idx['name']} {idx['price']:,.2f} {sign}{idx['pct']:.2f}%"
-            draw.text((x_off, 28), label, fill=color, font=font_small)
-            x_off += 380
+            color = (80, 230, 120) if idx["pct"] >= 0 else (255, 80, 80)
+            name_text = f"{idx['name']} "
+            val_text = f"{idx['price']:,.2f} {sign}{idx['pct']:.2f}%"
+            draw.text((x_off, 26), name_text, fill=(220, 230, 255), font=font_idx_name)
+            nw = draw.textlength(name_text, font=font_idx_name)
+            draw.text((x_off + nw, 26), val_text, fill=color, font=font_idx_val)
+            x_off += 390
 
     now = datetime.now(IST)
     ts = now.strftime("%-d %b %Y • %-I:%M %p IST")
