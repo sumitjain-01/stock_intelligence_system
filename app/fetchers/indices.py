@@ -55,15 +55,24 @@ def fetch_indices(tries: int = 2, symbols: list = None) -> list:
     for name, sym in (symbols or INDICES):
         for attempt in range(tries):
             try:
-                r = session.get(YAHOO_CHART.format(sym), timeout=15)
+                url = YAHOO_CHART.format(sym) + "?interval=1d&range=5d"
+                r = session.get(url, timeout=15)
                 if r.status_code != 200:
                     continue
-                meta = r.json()["chart"]["result"][0]["meta"]
+                data = r.json()["chart"]["result"][0]
+                meta = data["meta"]
                 price = meta.get("regularMarketPrice")
-                prev = meta.get("previousClose") or meta.get("chartPreviousClose")
-                if not price or not prev:
+                if not price:
                     continue
-                change = (price - prev) / prev * 100.0
+                pct = meta.get("regularMarketChangePercent")
+                if pct is not None:
+                    change = pct
+                else:
+                    closes = data["indicators"]["quote"][0].get("close", [])
+                    valid = [c for c in closes[:-1] if c is not None]
+                    if not valid:
+                        continue
+                    change = (price - valid[-1]) / valid[-1] * 100.0
                 out.append({
                     "name":       name,
                     "price":      price,
