@@ -478,7 +478,7 @@ def generate_and_send_global_heatmap():
         return
 
     indices = []
-    for sym, name in [("^GSPC", "S&P 500"), ("^DJI", "DOW JONES")]:
+    for sym, name in [("^GSPC", "S&P 500"), ("^DJI", "DOW JONES"), ("DX-Y.NYB", "DXY"), ("CL=F", "CRUDE OIL")]:
         idx = _fetch_index(sym, name)
         if idx:
             indices.append(idx)
