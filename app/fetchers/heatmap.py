@@ -377,7 +377,7 @@ def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
     now = datetime.now(IST)
     filename = f"heatmap_{now.strftime('%Y%m%d')}.png"
 
-    data = {"chat_id": chat}
+    data = {"chat_id": chat, "parse_mode": "Markdown"}
     if caption:
         data["caption"] = caption
 
@@ -438,8 +438,15 @@ def generate_and_send_heatmap():
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
-    discord_caption = f"📊 **Sambhavna Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
-    tg_caption = f"📊 Sambhavna Portfolio Heatmap — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+    flat = len(priced) - up - dn
+    tg_caption = (
+        f"🇮🇳 *Sambhavna Portfolio Heatmap*\n\n"
+        f"{now.strftime('%-d %b %Y')}\n\n"
+        f"🟢 {up} advancing\n\n"
+        f"🔴 {dn} declining\n\n"
+        f"⚪ {flat} flat"
+    )
+    discord_caption = tg_caption.replace("*", "**")
 
     send_heatmap_discord(img, discord_caption)
     send_heatmap_telegram(img, tg_caption)
@@ -481,8 +488,15 @@ def generate_and_send_global_heatmap():
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
-    discord_caption = f"🌍 **Global Portfolio Heatmap** — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
-    tg_caption = f"🌍 Global Portfolio Heatmap — {now.strftime('%-d %b %Y')}\n🟢 {up} advancing  🔴 {dn} declining  ⚪ {len(priced) - up - dn} flat"
+    flat = len(priced) - up - dn
+    tg_caption = (
+        f"🌍 *Global Portfolio Heatmap*\n\n"
+        f"{now.strftime('%-d %b %Y')}\n\n"
+        f"🟢 {up} advancing\n\n"
+        f"🔴 {dn} declining\n\n"
+        f"⚪ {flat} flat"
+    )
+    discord_caption = tg_caption.replace("*", "**")
 
     send_heatmap_discord(img, discord_caption, webhook_url=_discord_webhook_international())
     send_heatmap_telegram(img, tg_caption)
