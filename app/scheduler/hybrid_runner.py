@@ -100,6 +100,23 @@ async def _send_alert(*, stock_name, bse_code, price, change_pct,
         print(f"    ⏭️  Not relevant to {stock_name}: {title[:55]}")
         return False
 
+    # Post-AI compliance noise filter — catches routine filings that pass
+    # title-level filters but produce "Neutral — routine compliance" summaries
+    _summary_lower = result["summary"].lower()
+    _COMPLIANCE_NOISE = [
+        "reg 74(5)", "regulation 74", "dematerialisation", "dematerialization",
+        "rematerialisation", "compliance certificate", "secretarial compliance",
+        "corporate governance report", "reconciliation of share capital",
+        "routine compliance", "routine regulatory", "no upsi",
+        "no unpublished price sensitive", "familiarisation programme",
+        "preservation of documents", "vigil mechanism", "whistle blower",
+        "investor grievance", "stakeholder relationship committee",
+        "code of conduct", "annual secretarial",
+    ]
+    if any(n in _summary_lower for n in _COMPLIANCE_NOISE):
+        print(f"    🚫  Compliance noise: {title[:55]}")
+        return False
+
     message = format_telegram_alert(
         company_name=stock_name, bse_code=bse_code, price=price,
         change_pct=change_pct, ai_summary=result["summary"], source=source,
