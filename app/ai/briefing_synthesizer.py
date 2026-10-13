@@ -34,7 +34,7 @@ Use the section emojis exactly as written below (🔥 📌 👀). Do not substit
 
 Put ONE BLANK LINE between every bullet, so each stock is visually separated. Bullets must never run together on consecutive lines.
 
-🔥 <b>Key Movers</b>
+🔥 <b>Key Movers</b> (sort by absolute % change, largest move first)
 • <b>Stock</b> (+X.X%): What happened in one line and why it matters.
 
 • <b>Stock</b> (-X.X%): What happened in one line and why it matters.
@@ -99,7 +99,7 @@ def _format_movers(movers: dict) -> str:
     lines = []
     for m in rows[:15]:
         lines.append(f"- {m.get('name','?')}: {m.get('change_pct','?')}% (price {m.get('price','?')})")
-    return "PRICE MOVES TODAY (from watchlist, |move| >= 3%):\n" + "\n".join(lines)
+    return "PRICE MOVES TODAY (sorted by |% change| descending — preserve this order in Key Movers):\n" + "\n".join(lines)
 
 
 def _format_updates(stock_updates: dict) -> str:
