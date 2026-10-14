@@ -69,6 +69,11 @@ def _text_color(pct: float) -> tuple:
 
 
 # ── Load watchlist ──────────────────────────────────────────────────────
+_FONT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts")
+FONT_REG = os.path.normpath(os.path.join(_FONT_DIR, "DejaVuSans.ttf"))
+FONT_BOLD = os.path.normpath(os.path.join(_FONT_DIR, "DejaVuSans-Bold.ttf"))
+
+
 def _load_watchlist(region: str = "india") -> list:
     from app.store.watchlist import load_indian_watchlist, load_global_watchlist
     rows = load_indian_watchlist() if region == "india" else load_global_watchlist()
@@ -230,13 +235,13 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
     draw = ImageDraw.Draw(img)
 
     try:
-        font_sym = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
-        font_price = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 18)
-        font_chg = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
-        font_pct = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 18)
-        font_header = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 26)
-        font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 18)
-        font_legend = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16)
+        font_sym = ImageFont.truetype(FONT_BOLD, 22)
+        font_price = ImageFont.truetype(FONT_REG, 18)
+        font_chg = ImageFont.truetype(FONT_BOLD, 20)
+        font_pct = ImageFont.truetype(FONT_REG, 18)
+        font_header = ImageFont.truetype(FONT_BOLD, 26)
+        font_small = ImageFont.truetype(FONT_REG, 18)
+        font_legend = ImageFont.truetype(FONT_REG, 16)
     except OSError:
         font_sym = font_price = font_chg = font_pct = font_header = font_small = font_legend = ImageFont.load_default()
 
@@ -246,8 +251,8 @@ def generate_heatmap(stocks: list, indices: list = None, title: str = "Sambhavna
 
     if indices:
         try:
-            font_idx_name = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
-            font_idx_val = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+            font_idx_name = ImageFont.truetype(FONT_BOLD, 20)
+            font_idx_val = ImageFont.truetype(FONT_BOLD, 20)
         except OSError:
             font_idx_name = font_idx_val = font_small
         ts_w_est = 250
