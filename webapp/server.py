@@ -112,6 +112,73 @@ def _summary() -> dict:
     }
 
 
+FIXED_COSTS = os.path.join(DATA, "fixed_costs.json")
+_cost_cache = {"at": 0, "data": None}
+
+
+def _fixed_costs() -> list:
+    try:
+        with open(FIXED_COSTS) as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _save_fixed_costs(items) -> list:
+    clean = []
+    for it in (items or [])[:30]:
+        name = str(it.get("name", "")).strip()[:60]
+        try:
+            inr = round(float(it.get("inr", 0)), 2)
+        except (TypeError, ValueError):
+            continue
+        if name and 0 <= inr < 10_000_000:
+            clean.append({"name": name, "inr": inr})
+    tmp = FIXED_COSTS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(clean, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, FIXED_COSTS)
+    return clean
+
+
+def _costs() -> dict:
+    import time, calendar
+    from app.fetchers.openai_cost import fetch_costs, USD_INR
+    if not _cost_cache["data"] or time.time() - _cost_cache["at"] > 600:
+        _cost_cache["data"] = fetch_costs(days=31)
+        _cost_cache["at"] = time.time()
+    c = _cost_cache["data"] or {}
+    store = _load_alerts()
+    now = datetime.now(IST)
+    today, month = now.strftime("%Y-%m-%d"), now.strftime("%Y-%m")
+
+    days = []
+    for d in sorted(c.get("daily", []), key=lambda x: x["date"]):
+        n = len(store.get(d["date"], []))
+        days.append({**d, "inr": round(d["usd"] * USD_INR, 2), "alerts": n,
+                     "per_alert": round(d["usd"] * USD_INR / n, 2) if n else None})
+
+    mtd = [d for d in days if d["date"].startswith(month)]
+    mtd_inr = sum(d["inr"] for d in mtd)
+    full = [d for d in days if d["date"] != today][-14:]
+    avg = sum(d["inr"] for d in full) / len(full) if full else 0
+    dim = calendar.monthrange(now.year, now.month)[1]
+    projected = mtd_inr + avg * (dim - now.day + (0 if any(d["date"] == today for d in mtd) else 1))
+    alerts_mtd = sum(d["alerts"] for d in mtd)
+    fixed = _fixed_costs()
+    fixed_total = sum(i["inr"] for i in fixed)
+    return {
+        "live": c.get("live", False), "fetched_at": c.get("fetched_at", ""), "reason": c.get("reason", ""),
+        "usd_inr": USD_INR, "days": days,
+        "today_inr": next((d["inr"] for d in days if d["date"] == today), 0),
+        "mtd_inr": round(mtd_inr, 2), "avg_inr": round(avg, 2), "projected_ai_inr": round(projected),
+        "alerts_mtd": alerts_mtd, "per_alert_mtd": round(mtd_inr / alerts_mtd, 2) if alerts_mtd else None,
+        "fixed": fixed, "fixed_total": round(fixed_total, 2),
+        "projected_total_inr": round(projected + fixed_total),
+        "month_label": now.strftime("%B %Y"),
+    }
+
+
 def _heatmaps() -> list:
     try:
         names = [n for n in os.listdir(HEATMAPS) if HEATMAP_NAME.match(n)]
@@ -211,6 +278,11 @@ class Handler(BaseHTTPRequestHandler):
             region = {"india": "IN", "global": "GLOBAL"}.get(qs.get("region", ""), "")
             rows = _alerts(region, qs.get("q", ""), qs.get("stock", ""), days)
             return self._json({"total": len(rows), "items": rows[:300]})
+        if p == "/api/costs":
+            try:
+                return self._json(_costs())
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if p == "/api/heatmaps":
             with _jobs_lock:
                 jobs = dict(_jobs)
@@ -253,6 +325,10 @@ class Handler(BaseHTTPRequestHandler):
             if ok:
                 msg += " " + _restart_bot()
             return self._json({"ok": ok, "msg": msg})
+
+        if p == "/api/costs/fixed":
+            items = _save_fixed_costs(body.get("items"))
+            return self._json({"ok": True, "msg": "Fixed costs saved.", "items": items})
 
         if p == "/api/heatmaps/generate":
             if region not in ("india", "global"):

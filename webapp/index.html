@@ -113,9 +113,22 @@ td:last-child{text-align:right}
 dialog{border:0;padding:0;background:transparent;max-width:96vw}
 dialog::backdrop{background:rgba(0,0,0,.75)}
 dialog img{max-width:96vw;max-height:90vh;display:block;border-radius:8px}
+.stats.five{grid-template-columns:repeat(5,1fr)}
+.stat.hero{background:var(--ac-soft);border-color:transparent}
+.stat.hero b{color:var(--ac)}
+.costchart .stack{background:var(--ac)}
+.fixed-row{display:grid;grid-template-columns:1fr 140px auto;gap:8px;margin-bottom:8px}
+.fixed-total{display:flex;justify-content:space-between;padding-top:12px;margin-top:4px;border-top:1px solid var(--line);font-weight:600}
+.fixed-total b{font-family:var(--mono)}
+.freelist{list-style:none;margin:0;padding:0;font-size:14px}
+.freelist li{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);gap:10px}
+.freelist li:last-child{border:0}
+.freelist span:last-child{color:var(--up);font:600 13px var(--mono)}
+td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .note{background:var(--ac-soft);color:var(--ink);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:18px}
 @media (max-width:820px){
-  .stats{grid-template-columns:1fr 1fr}
+  .stats,.stats.five{grid-template-columns:1fr 1fr}
+  .stat.hero{grid-column:1/-1}
   .grid2,.thumbs{grid-template-columns:1fr}
   .addform{grid-template-columns:1fr 1fr}
   .addform .btn{grid-column:1/-1;justify-content:center}
@@ -136,6 +149,7 @@ dialog img{max-width:96vw;max-height:90vh;display:block;border-radius:8px}
       <button data-tab="watchlist">Watchlist</button>
       <button data-tab="news">News</button>
       <button data-tab="heatmaps">Heatmaps</button>
+      <button data-tab="costs">Costs</button>
     </nav>
     <button id="theme" title="Switch theme" aria-label="Switch theme">◐</button>
   </div>
@@ -217,6 +231,49 @@ dialog img{max-width:96vw;max-height:90vh;display:block;border-radius:8px}
       <span class="hint" id="gen-status" style="margin:0"></span>
     </div>
     <div class="hmlist" id="hmlist"></div>
+  </section>
+
+  <section id="costs" hidden>
+    <h1>Running costs</h1>
+    <p class="sub" id="c-sub">What the bot costs to run. AI figures are billed amounts from OpenAI, not estimates.</p>
+    <div id="c-stale" class="note" hidden></div>
+    <div class="stats five">
+      <div class="stat hero"><b id="c-proj">–</b><small id="c-proj-l">Projected total this month</small></div>
+      <div class="stat"><b id="c-mtd">–</b><small>AI spend so far this month</small></div>
+      <div class="stat"><b id="c-today">–</b><small>AI spend today</small></div>
+      <div class="stat"><b id="c-avg">–</b><small>Average per day (last 14 days)</small></div>
+      <div class="stat"><b id="c-per">–</b><small id="c-per-l">Cost per alert this month</small></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>AI spend per day · ₹</h2>
+        <div class="chart costchart" id="c-chart"></div>
+        <p class="hint" style="margin:10px 0 0">Spend rises on earnings days — long result PDFs cost more to summarise than short headlines.</p>
+      </div>
+      <div class="panel">
+        <h2>Fixed monthly costs</h2>
+        <form id="fixed-form" autocomplete="off"><div id="fixed-rows"></div>
+          <div class="toolbar" style="margin:4px 0 0">
+            <button class="btn" type="button" id="fixed-add">+ Add cost</button>
+            <button class="btn primary" type="submit">Save</button>
+          </div>
+        </form>
+        <div class="fixed-total"><span>Fixed total / month</span><b id="fixed-total">₹0</b></div>
+        <h2 style="margin-top:22px">Free services the bot uses</h2>
+        <ul class="freelist">
+          <li><span>Telegram &amp; Discord delivery</span><span>₹0</span></li>
+          <li><span>Google News, NSE filings, RSS feeds</span><span>₹0</span></li>
+          <li><span>Yahoo Finance prices &amp; heatmaps</span><span>₹0</span></li>
+          <li><span>OpenAI cost-tracking calls</span><span>₹0</span></li>
+        </ul>
+      </div>
+    </div>
+    <h2 style="margin-top:24px">Day by day</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th class="r">Alerts</th><th class="r">AI cost (₹)</th><th class="r">USD</th><th class="r">₹ per alert</th></tr></thead>
+      <tbody id="c-body"></tbody>
+    </table></div>
+    <p class="hint" id="c-rate" style="margin-top:10px"></p>
   </section>
 </main>
 
@@ -375,6 +432,53 @@ $$('[data-gen]').forEach(b=>b.onclick=async()=>{ b.disabled=true; const r=await 
 loaders.heatmaps = loadHeat;
 $('#zoom').onclick = () => $('#zoom').close();
 
+
+/* costs */
+const inr = (v, dp=0) => v==null ? '—' : '₹' + Number(v).toLocaleString('en-IN',{minimumFractionDigits:dp,maximumFractionDigits:dp});
+function fixedRow(it={name:'',inr:''}){
+  const name = el('input',{type:'text',placeholder:'e.g. Oracle server, domain',value:it.name,maxLength:60});
+  const amt = el('input',{type:'number',placeholder:'₹ / month',value:it.inr,min:0,step:'any'});
+  const rm = el('button',{type:'button',className:'btn danger',textContent:'×',title:'Remove'});
+  const row = el('div',{className:'fixed-row'},name,amt,rm);
+  rm.onclick = ()=>{ row.remove(); sumFixed(); }; amt.oninput = sumFixed;
+  return row;
+}
+function sumFixed(){
+  const t = [...$$('#fixed-rows .fixed-row')].reduce((a,r)=>a+(parseFloat(r.children[1].value)||0),0);
+  $('#fixed-total').textContent = inr(t);
+}
+$('#fixed-add').onclick = ()=>{ $('#fixed-rows').append(fixedRow()); };
+$('#fixed-form').onsubmit = async e => {
+  e.preventDefault();
+  const items = [...$$('#fixed-rows .fixed-row')].map(r=>({name:r.children[0].value.trim(),inr:parseFloat(r.children[1].value)||0})).filter(i=>i.name);
+  const res = await api('/api/costs/fixed',{items}); toast(res.msg,!res.ok); loadCosts();
+};
+async function loadCosts(){
+  const c = await api('/api/costs');
+  if(c.error){ $('#c-stale').hidden=false; $('#c-stale').textContent='Could not load cost data: '+c.error; return; }
+  $('#c-proj').textContent = inr(c.projected_total_inr);
+  $('#c-proj-l').textContent = `Projected total for ${c.month_label} (AI ${inr(c.projected_ai_inr)} + fixed ${inr(c.fixed_total)})`;
+  $('#c-mtd').textContent = inr(c.mtd_inr); $('#c-today').textContent = inr(c.today_inr);
+  $('#c-avg').textContent = inr(c.avg_inr); $('#c-per').textContent = inr(c.per_alert_mtd,2);
+  $('#c-per-l').textContent = `Cost per alert this month (${c.alerts_mtd} alerts)`;
+  const st = $('#c-stale');
+  st.hidden = c.live; st.textContent = c.live ? '' : `Showing the last saved figures${c.fetched_at?' from '+c.fetched_at:''} — live billing data isn't reachable from here${c.reason?' ('+c.reason+')':''}. On the server this updates automatically.`;
+  $('#c-sub').textContent = 'What the bot costs to run. AI figures are billed amounts from OpenAI, not estimates' + (c.live && c.fetched_at ? ` — updated ${c.fetched_at}.` : '.');
+  const recent = c.days.slice(-21), max = Math.max(1,...recent.map(d=>d.inr));
+  $('#c-chart').replaceChildren(...recent.map(d=>{
+    const stack = el('div',{className:'stack',title:`${fmtDay(d.date)}: ${inr(d.inr,2)} · ${d.alerts} alerts`});
+    stack.style.height = Math.max(2,Math.round(d.inr/max*118))+'px';
+    return el('div',{className:'col'}, el('em',{textContent:Math.round(d.inr)}), stack, el('small',{textContent:d.date.slice(8)}));
+  }));
+  $('#c-body').replaceChildren(...[...c.days].reverse().map(d=>el('tr',{},
+    el('td',{textContent:fmtDay(d.date)}), el('td',{className:'r',textContent:d.alerts}),
+    el('td',{className:'r',textContent:inr(d.inr,2)}), el('td',{className:'r',textContent:'$'+d.usd.toFixed(3)}),
+    el('td',{className:'r',textContent:inr(d.per_alert,2)}))));
+  if(!c.days.length) $('#c-body').replaceChildren(el('tr',{},el('td',{colSpan:5,textContent:'No billing data yet.',style:'text-align:center;color:var(--mute);padding:24px'})));
+  $('#c-rate').textContent = `Converted at ₹${c.usd_inr} per US$ (fixed rate).`;
+  $('#fixed-rows').replaceChildren(...(c.fixed.length?c.fixed:[{name:'',inr:''}]).map(fixedRow)); sumFixed();
+}
+loaders.costs = loadCosts;
 const fromHash = () => show(location.hash.slice(1).replace(/[^a-z]/g,''));
 addEventListener('hashchange', fromHash);
 fromHash();
