@@ -35,14 +35,8 @@ NSE_HEADERS = {
 
 
 def _load_watchlist_symbols() -> set:
-    symbols = set()
-    with open(WATCHLIST, "r") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            sym = row.get("symbol", "").strip()
-            if sym:
-                symbols.add(sym)
-    return symbols
+    from app.store.watchlist import load_indian_watchlist
+    return {str(r.get("symbol", "") or "").strip() for r in load_indian_watchlist()} - {""}
 
 
 def _load_sent_log() -> dict:

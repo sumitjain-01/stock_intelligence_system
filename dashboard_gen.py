@@ -151,7 +151,8 @@ def market():
     try:
         import pandas as pd
         from app.fetchers.global_movers import fetch_indian_movers
-        wl = pd.read_csv("indian_watchlist.csv").to_dict("records")
+        from app.store.watchlist import load_indian_watchlist
+        wl = load_indian_watchlist()
         m = fetch_indian_movers(wl, threshold_pct=3.0)
         out["movers"] = sorted(m.values(), key=lambda x: abs(float(x["change"])), reverse=True)[:10]
     except Exception as e:

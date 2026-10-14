@@ -62,7 +62,7 @@ from app.ai.news_analyzer import analyze_news, format_telegram_alert
 from app.ai.news_analyzer import OPENAI_API_KEY
 from app.ai.pdf_parser import extract_pdf_text, extract_sec_filing_text
 from app.store.sent_alerts import record_alert, count_today_for_stock
-from app.store.watchlist import load_indian_watchlist
+from app.store.watchlist import load_indian_watchlist, load_global_watchlist
 
 from app.telegram.bot_sender import (
     send_message, send_india, send_international,
@@ -140,7 +140,7 @@ async def _send_alert(*, stock_name, bse_code, price, change_pct,
 # Via the loader, not the CSV directly, so dashboard edits are honoured —
 # see app/store/watchlist.py for why they live outside the CSV.
 indian_df = pd.DataFrame(load_indian_watchlist())
-global_df = pd.read_csv("global_watchlist.csv")
+global_df = pd.DataFrame(load_global_watchlist())
 
 INDIAN_WATCHLIST = indian_df.to_dict("records")
 

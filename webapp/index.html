@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sambhavna Desk</title>
+<style>
+:root{
+  --bg:#F4F5F1; --s1:#FFFFFF; --s2:#ECEEE8; --line:#DADDD4;
+  --ink:#16201C; --mute:#5E6A63; --faint:#8A948D;
+  --ac:#B4621B; --ac-ink:#FFFFFF; --ac-soft:#F6E7D8;
+  --up:#1A8A4E; --up-soft:#DDF1E5; --dn:#C23B3B; --dn-soft:#F7E0E0;
+  --in:#B4621B; --gl:#2F6690;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0E1311; --s1:#151C19; --s2:#1C2521; --line:#27322D;
+  --ink:#E6ECE8; --mute:#9AA69F; --faint:#6C7871;
+  --ac:#E8954A; --ac-ink:#1A1108; --ac-soft:#3A2814;
+  --up:#4CC985; --up-soft:#17301F; --dn:#F06A6A; --dn-soft:#3A1C1C;
+  --in:#E8954A; --gl:#6FA8D6;
+}}
+:root[data-theme="dark"]{
+  --bg:#0E1311; --s1:#151C19; --s2:#1C2521; --line:#27322D;
+  --ink:#E6ECE8; --mute:#9AA69F; --faint:#6C7871;
+  --ac:#E8954A; --ac-ink:#1A1108; --ac-soft:#3A2814;
+  --up:#4CC985; --up-soft:#17301F; --dn:#F06A6A; --dn-soft:#3A1C1C;
+  --in:#E8954A; --gl:#6FA8D6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--ac)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px}
+header{background:var(--s1);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar{display:flex;align-items:center;gap:24px;height:58px}
+.brand{font-weight:700;letter-spacing:-.01em;font-size:17px;white-space:nowrap}
+.brand span{color:var(--ac)}
+nav{display:flex;gap:4px;overflow-x:auto;flex:1}
+nav button{background:none;border:0;padding:8px 12px;border-radius:8px;color:var(--mute);cursor:pointer;white-space:nowrap;font-weight:500}
+nav button[aria-current="true"]{background:var(--ac-soft);color:var(--ac)}
+nav button:hover{color:var(--ink)}
+#theme{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;color:var(--mute)}
+main{padding:28px 0 60px}
+section[hidden]{display:none}
+h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 22px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 12px;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}
+.stat{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:16px}
+.stat b{display:block;font:600 28px/1.1 var(--mono);font-variant-numeric:tabular-nums;margin-bottom:4px}
+.stat small{color:var(--mute);font-size:13px}
+.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+.panel{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:18px}
+.chart{display:flex;align-items:flex-end;gap:6px;height:150px;padding-top:8px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;min-width:0}
+.stack{width:100%;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden}
+.stack i{display:block}
+.col small{font:11px var(--mono);color:var(--faint)}
+.col em{font:normal 11px var(--mono);color:var(--mute)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:12px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+.rank{list-style:none;margin:0;padding:0}
+.rank li{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);gap:12px}
+.rank li:last-child{border:0}
+.rank b{font:600 14px var(--mono)}
+.thumbs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.thumb{background:var(--s1);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.thumb img{display:block;width:100%;background:#0f172a;cursor:zoom-in}
+.thumb .meta{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--s1);border-radius:8px;padding:7px 13px;cursor:pointer;text-decoration:none;color:var(--ink);font-size:14px;font-weight:500}
+.btn:hover{border-color:var(--mute)}
+.btn.primary{background:var(--ac);border-color:var(--ac);color:var(--ac-ink)}
+.btn.danger{color:var(--dn)}
+.btn:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.seg{display:inline-flex;background:var(--s2);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:7px;cursor:pointer;color:var(--mute);font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--s1);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+input[type=text],input[type=search],select{background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 11px;min-width:0}
+input::placeholder{color:var(--faint)}
+.addform{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:10px;align-items:end;margin-bottom:8px}
+.addform label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute);font-weight:500}
+.hint{font-size:13px;color:var(--mute);margin:0 0 18px}
+.tablewrap{overflow-x:auto;background:var(--s1);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--s2)}
+td{padding:9px 14px;border-bottom:1px solid var(--line)}
+tr:last-child td{border:0}
+td.sym{font:600 13px var(--mono)}
+td.num{color:var(--faint);font:12px var(--mono)}
+td:last-child{text-align:right}
+.feed{display:flex;flex-direction:column;gap:10px}
+.item{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.item header{all:unset;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}
+.item .stock{font-weight:650}
+.tag{font:600 10px var(--mono);letter-spacing:.06em;padding:2px 6px;border-radius:4px;color:#fff}
+.tag.IN{background:var(--in)}.tag.GLOBAL{background:var(--gl)}
+.item time{font:12px var(--mono);color:var(--faint);margin-left:auto}
+.item .title{color:var(--mute);font-size:14px;margin:0 0 6px}
+.item details summary{cursor:pointer;color:var(--ac);font-size:13px;font-weight:500}
+.item .body{white-space:pre-line;font-size:14px;margin-top:8px;max-width:75ch}
+.item .src{font-size:12px;color:var(--faint);margin-top:8px}
+.pct.up{color:var(--up)}.pct.dn{color:var(--dn)}
+.daylabel{font:600 12px var(--mono);color:var(--mute);margin:14px 0 2px;text-transform:uppercase;letter-spacing:.06em}
+.empty{padding:40px;text-align:center;color:var(--mute);background:var(--s1);border:1px dashed var(--line);border-radius:12px}
+.hmlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+#toast.bad{background:var(--dn);color:#fff}
+dialog{border:0;padding:0;background:transparent;max-width:96vw}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+dialog img{max-width:96vw;max-height:90vh;display:block;border-radius:8px}
+.note{background:var(--ac-soft);color:var(--ink);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:18px}
+@media (max-width:820px){
+  .stats{grid-template-columns:1fr 1fr}
+  .grid2,.thumbs{grid-template-columns:1fr}
+  .addform{grid-template-columns:1fr 1fr}
+  .addform .btn{grid-column:1/-1;justify-content:center}
+  .bar{gap:12px}
+  .brand small{display:none}
+  #watchlist th:nth-child(1),#watchlist td:nth-child(1),#watchlist th:nth-child(4),#watchlist td:nth-child(4){display:none}
+  td,th{padding:9px 10px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="brand">Sambhavna <span>Desk</span></div>
+    <nav aria-label="Sections">
+      <button data-tab="overview" aria-current="true">Overview</button>
+      <button data-tab="watchlist">Watchlist</button>
+      <button data-tab="news">News</button>
+      <button data-tab="heatmaps">Heatmaps</button>
+    </nav>
+    <button id="theme" title="Switch theme" aria-label="Switch theme">◐</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="overview">
+    <h1>Today at a glance</h1>
+    <p class="sub" id="ov-date"></p>
+    <div id="restart-note" class="note" hidden>Running in preview mode — watchlist changes are saved here but the bot only picks them up once this dashboard runs on the server.</div>
+    <div class="stats">
+      <div class="stat"><b id="s-in">–</b><small>Indian stocks tracked</small></div>
+      <div class="stat"><b id="s-gl">–</b><small>Global stocks tracked</small></div>
+      <div class="stat"><b id="s-today">–</b><small>Alerts sent today</small></div>
+      <div class="stat"><b id="s-week">–</b><small>Alerts in last 7 days</small></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>Alerts per day · last 14 days</h2>
+        <div class="chart" id="chart"></div>
+        <div class="legend"><span><i class="dot" style="background:var(--in)"></i>India</span><span><i class="dot" style="background:var(--gl)"></i>Global</span></div>
+      </div>
+      <div class="panel">
+        <h2>Most active stocks · 7 days</h2>
+        <ul class="rank" id="top"></ul>
+      </div>
+    </div>
+    <div class="thumbs" id="ov-heat"></div>
+  </section>
+
+  <section id="watchlist" hidden>
+    <h1>Watchlist</h1>
+    <p class="sub">Add or remove the stocks the bot scans for news, filings and price moves.</p>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Market">
+        <button data-wl="india" aria-pressed="true">India</button>
+        <button data-wl="global" aria-pressed="false">Global</button>
+      </div>
+      <input type="search" id="wl-filter" placeholder="Filter by name or symbol" style="flex:1;min-width:180px">
+    </div>
+    <form class="addform" id="addform" autocomplete="off">
+      <label>Company name<input type="text" name="name" required placeholder="Deepak Nitrite Ltd"></label>
+      <label><span id="sym-label">NSE symbol</span><input type="text" name="symbol" required placeholder="DEEPAKNTR" style="text-transform:uppercase"></label>
+      <label><span id="x-label">BSE code (optional)</span><input type="text" name="extra" placeholder="506401"></label>
+      <button class="btn primary" type="submit">Add stock</button>
+    </form>
+    <p class="hint" id="wl-hint">Use the exact NSE symbol — it's what the bot uses to fetch filings and prices.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>#</th><th>Company</th><th>Symbol</th><th id="th-x">BSE code</th><th></th></tr></thead>
+      <tbody id="wl-body"></tbody>
+    </table></div>
+  </section>
+
+  <section id="news" hidden>
+    <h1>News archive</h1>
+    <p class="sub">Every alert the bot has sent to Telegram and Discord (kept for 35 days).</p>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Region">
+        <button data-nr="" aria-pressed="true">All</button>
+        <button data-nr="india" aria-pressed="false">India</button>
+        <button data-nr="global" aria-pressed="false">Global</button>
+      </div>
+      <select id="n-days" aria-label="Period">
+        <option value="1">Today</option><option value="3" selected>Last 3 days</option>
+        <option value="7">Last 7 days</option><option value="35">Last 35 days</option>
+      </select>
+      <input type="search" id="n-q" placeholder="Search stock, headline or summary" style="flex:1;min-width:200px">
+    </div>
+    <p class="hint" id="n-count"></p>
+    <div class="feed" id="feed"></div>
+  </section>
+
+  <section id="heatmaps" hidden>
+    <h1>Heatmaps</h1>
+    <p class="sub">The bot saves every heatmap it sends. You can also make a fresh one with live prices.</p>
+    <div class="toolbar">
+      <button class="btn primary" data-gen="india">Generate India now</button>
+      <button class="btn primary" data-gen="global">Generate Global now</button>
+      <span class="hint" id="gen-status" style="margin:0"></span>
+    </div>
+    <div class="hmlist" id="hmlist"></div>
+  </section>
+</main>
+
+<dialog id="zoom"><img alt=""></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); kids.flat().forEach(k => k != null && n.append(k)); return n; };
+const api = async (path, body) => {
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  return r.json();
+};
+let toastT;
+function toast(msg, bad){ const t=$('#toast'); t.textContent=msg; t.className='show'+(bad?' bad':''); clearTimeout(toastT); toastT=setTimeout(()=>t.className='',4500); }
+const fmtDay = d => new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'});
+const safeUrl = u => /^https?:\/\//i.test(u||'') ? u : null;
+
+/* theme */
+const savedTheme = (()=>{ try{return localStorage.getItem('theme')}catch(e){return null} })();
+if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+$('#theme').onclick = () => {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const cur = document.documentElement.dataset.theme || (dark?'dark':'light');
+  const next = cur==='dark'?'light':'dark';
+  document.documentElement.dataset.theme = next;
+  try{localStorage.setItem('theme',next)}catch(e){}
+};
+
+/* tabs */
+const loaders = {};
+function show(tab){
+  if(!loaders[tab]) tab='overview';
+  $$('nav button').forEach(b=>b.setAttribute('aria-current', b.dataset.tab===tab));
+  $$('main section').forEach(s=>s.hidden = s.id!==tab);
+  history.replaceState(null,'','#'+tab);
+  loaders[tab] && loaders[tab]();
+}
+$$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+
+/* overview */
+function heatCard(h){
+  const src = '/heatmaps/'+encodeURIComponent(h.file);
+  const img = el('img',{src, alt:`${h.region} heatmap ${h.date}`, loading:'lazy'});
+  img.onclick = () => { $('#zoom img').src = src; $('#zoom').showModal(); };
+  return el('div',{className:'thumb'}, img,
+    el('div',{className:'meta'},
+      el('span',{}, el('b',{textContent:h.region==='india'?'India':'Global'}), ` · ${fmtDay(h.date)}`),
+      el('a',{className:'btn',href:src+'?download=1',textContent:'Download'})));
+}
+loaders.overview = async () => {
+  const s = await api('/api/summary');
+  $('#ov-date').textContent = new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  $('#s-in').textContent = s.india_count; $('#s-gl').textContent = s.global_count;
+  $('#s-today').textContent = s.alerts_today; $('#s-week').textContent = s.alerts_week;
+  $('#restart-note').hidden = s.live_restart;
+  const max = Math.max(1, ...s.daily.map(d=>d.india+d.global));
+  $('#chart').replaceChildren(...s.daily.map(d=>{
+    const tot=d.india+d.global, h=Math.round(tot/max*118);
+    const stack = el('div',{className:'stack',title:`${fmtDay(d.date)}: ${d.india} India, ${d.global} Global`});
+    stack.style.height = h+'px';
+    if (tot){ stack.append(el('i',{style:`height:${d.india/tot*100}%;background:var(--in)`}), el('i',{style:`height:${d.global/tot*100}%;background:var(--gl)`})); }
+    return el('div',{className:'col'}, el('em',{textContent:tot||''}), stack, el('small',{textContent:d.date.slice(8)}));
+  }));
+  $('#top').replaceChildren(...(s.top_stocks.length ? s.top_stocks.map(([n,c])=>{
+    const li = el('li',{}, el('a',{href:'#news',textContent:n}), el('b',{textContent:c}));
+    li.querySelector('a').onclick = e => { e.preventDefault(); $('#n-q').value=n; show('news'); };
+    return li;
+  }) : [el('li',{textContent:'No alerts in the last 7 days.'})]));
+  $('#ov-heat').replaceChildren(...s.heatmaps.map(heatCard));
+};
+
+/* watchlist */
+let wlRegion='india', wlRows=[];
+async function loadWl(){ wlRows = await api('/api/watchlist?region='+wlRegion); renderWl(); }
+function renderWl(){
+  const q = $('#wl-filter').value.trim().toLowerCase();
+  const rows = wlRows.filter(r=>!q || (r.name+' '+r.symbol).toLowerCase().includes(q));
+  $('#wl-body').replaceChildren(...rows.map((r,i)=>{
+    const rm = el('button',{className:'btn danger',textContent:'Remove',type:'button'});
+    rm.onclick = async () => {
+      if (!confirm(`Stop tracking ${r.name} (${r.symbol})?`)) return;
+      rm.disabled = true;
+      const res = await api('/api/watchlist/remove',{region:wlRegion,symbol:r.symbol||r.bse_code});
+      toast(res.msg, !res.ok); loadWl();
+    };
+    return el('tr',{}, el('td',{className:'num',textContent:i+1}), el('td',{textContent:r.name}),
+      el('td',{className:'sym',textContent:r.symbol}),
+      el('td',{className:'num',textContent:wlRegion==='india'?(r.bse_code||'—'):(r.exchange||'—')}), el('td',{},rm));
+  }));
+  if(!rows.length) $('#wl-body').replaceChildren(el('tr',{},el('td',{colSpan:5,textContent:'No matching stocks.',style:'text-align:center;color:var(--mute);padding:24px'})));
+}
+$$('[data-wl]').forEach(b=>b.onclick=()=>{
+  wlRegion=b.dataset.wl; $$('[data-wl]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const ind = wlRegion==='india';
+  $('#sym-label').textContent = ind?'NSE symbol':'Ticker symbol';
+  $('#x-label').textContent = ind?'BSE code (optional)':'Exchange';
+  $('#th-x').textContent = ind?'BSE code':'Exchange';
+  $('#addform').symbol.placeholder = ind?'DEEPAKNTR':'CNH';
+  $('#addform').extra.placeholder = ind?'506401':'NYSE';
+  $('#addform').name.placeholder = ind?'Deepak Nitrite Ltd':'CNH Industrial NV';
+  $('#wl-hint').textContent = ind ? "Use the exact NSE symbol — it's what the bot uses to fetch filings and prices."
+    : 'Use the Yahoo Finance ticker (e.g. CNH, MT, 7731 for Tokyo). Exchange is shown on the heatmap only.';
+  loadWl();
+});
+$('#wl-filter').oninput = renderWl;
+$('#addform').onsubmit = async e => {
+  e.preventDefault(); const f=e.target, btn=f.querySelector('button'); btn.disabled=true;
+  const body = {region:wlRegion, name:f.name.value.trim(), symbol:f.symbol.value.trim().toUpperCase()};
+  body[wlRegion==='india'?'bse_code':'exchange'] = f.extra.value.trim();
+  const res = await api('/api/watchlist/add', body);
+  btn.disabled=false; toast(res.msg,!res.ok);
+  if(res.ok){ f.reset(); loadWl(); }
+};
+loaders.watchlist = loadWl;
+
+/* news */
+let nRegion='', nTimer;
+async function loadNews(){
+  const p = new URLSearchParams({region:nRegion, days:$('#n-days').value, q:$('#n-q').value.trim()});
+  const d = await api('/api/alerts?'+p);
+  $('#n-count').textContent = d.total ? `${d.total} alert${d.total>1?'s':''}${d.total>300?' — showing latest 300':''}` : '';
+  const out=[]; let last='';
+  d.items.forEach(a=>{
+    if(a.date!==last){ out.push(el('div',{className:'daylabel',textContent:fmtDay(a.date)})); last=a.date; }
+    const pct = parseFloat(a.change_pct);
+    const head = el('header',{}, el('span',{className:'stock',textContent:a.stock}),
+      el('span',{className:'tag '+(a.region==='IN'?'IN':'GLOBAL'),textContent:a.region==='IN'?'IN':'GL'}),
+      isFinite(pct) ? el('span',{className:'pct '+(pct>=0?'up':'dn'),textContent:(pct>=0?'+':'')+pct.toFixed(2)+'%'}) : null,
+      el('time',{textContent:a.ts||''}));
+    const link = safeUrl(a.link);
+    out.push(el('article',{className:'item'}, head,
+      el('p',{className:'title',textContent:a.title}),
+      a.summary ? el('details',{}, el('summary',{textContent:'Read summary'}), el('div',{className:'body',textContent:a.summary})) : null,
+      el('div',{className:'src'}, a.source||'', link ? [' · ', el('a',{href:link,target:'_blank',rel:'noopener noreferrer',textContent:'Open source'})] : null)));
+  });
+  $('#feed').replaceChildren(...(out.length?out:[el('div',{className:'empty',textContent:'No alerts match these filters.'})]));
+}
+$$('[data-nr]').forEach(b=>b.onclick=()=>{ nRegion=b.dataset.nr; $$('[data-nr]').forEach(x=>x.setAttribute('aria-pressed',x===b)); loadNews(); });
+$('#n-days').onchange = loadNews;
+$('#n-q').oninput = ()=>{ clearTimeout(nTimer); nTimer=setTimeout(loadNews,250); };
+loaders.news = loadNews;
+
+/* heatmaps */
+let poll;
+async function loadHeat(){
+  const d = await api('/api/heatmaps');
+  $('#hmlist').replaceChildren(...(d.files.length ? d.files.map(heatCard) : [el('div',{className:'empty',textContent:'No heatmaps saved yet. They appear here after the bot sends one, or generate one above.'})]));
+  const running = Object.entries(d.jobs).filter(([,j])=>j.state==='running');
+  $$('[data-gen]').forEach(b=>b.disabled = !!d.jobs[b.dataset.gen] && d.jobs[b.dataset.gen].state==='running');
+  $('#gen-status').textContent = running.length ? `Generating ${running.map(r=>r[0]).join(' & ')}… (about 30 seconds)` :
+    Object.entries(d.jobs).map(([r,j])=>`${r}: ${j.msg}`).join(' · ');
+  clearTimeout(poll); if(running.length) poll=setTimeout(loadHeat,3000);
+}
+$$('[data-gen]').forEach(b=>b.onclick=async()=>{ b.disabled=true; const r=await api('/api/heatmaps/generate',{region:b.dataset.gen}); toast(r.msg,!r.ok); loadHeat(); });
+loaders.heatmaps = loadHeat;
+$('#zoom').onclick = () => $('#zoom').close();
+
+const fromHash = () => show(location.hash.slice(1).replace(/[^a-z]/g,''));
+addEventListener('hashchange', fromHash);
+fromHash();
+</script>
+</body>
+</html>

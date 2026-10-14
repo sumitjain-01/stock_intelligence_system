@@ -70,16 +70,30 @@ def _text_color(pct: float) -> tuple:
 
 # ── Load watchlist ──────────────────────────────────────────────────────
 def _load_watchlist(region: str = "india") -> list:
-    path = os.path.normpath(INDIAN_WATCHLIST if region == "india" else GLOBAL_WATCHLIST)
+    from app.store.watchlist import load_indian_watchlist, load_global_watchlist
+    rows = load_indian_watchlist() if region == "india" else load_global_watchlist()
     stocks = []
-    with open(path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            sym = row.get("symbol", "").strip()
-            name = row.get("name", "").strip()
-            if sym:
-                stocks.append({"symbol": sym, "name": name})
+    for row in rows:
+        sym = str(row.get("symbol", "") or "").strip()
+        if sym:
+            stocks.append({"symbol": sym, "name": str(row.get("name", "") or "").strip()})
     return stocks
+
+
+HEATMAP_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "heatmaps")
+
+
+def save_heatmap(img: bytes, region: str) -> str:
+    """Keep a copy for the web dashboard. Overwrites the same day's file."""
+    try:
+        os.makedirs(HEATMAP_DIR, exist_ok=True)
+        path = os.path.join(HEATMAP_DIR, f"{region}_{datetime.now(IST).strftime('%Y-%m-%d')}.png")
+        with open(path, "wb") as f:
+            f.write(img)
+        return path
+    except Exception as e:
+        print(f"[Heatmap] archive save failed (ignored): {e}")
+        return ""
 
 
 # ── Fetch price from Yahoo ──────────────────────────────────────────────
@@ -403,6 +417,35 @@ def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
 
 
 # ── Main entry point ────────────────────────────────────────────────────
+INDEX_SYMBOLS = {
+    "india": [("^NSEI", "NIFTY"), ("^BSESN", "SENSEX"), ("^NSEBANK", "BANKNIFTY"),
+              ("NIFTY_MIDCAP_100.NS", "MIDCAP"), ("^CNXSC", "SMALLCAP")],
+    "global": [("^GSPC", "S&P 500"), ("^DJI", "DOW JONES"), ("DX-Y.NYB", "DXY"), ("CL=F", "CRUDE OIL")],
+}
+
+
+def build_heatmap(region: str = "india") -> tuple:
+    """Fetch prices, render and archive the heatmap. Returns (png_bytes | None, priced)."""
+    tag = "[Heatmap]" if region == "india" else "[Heatmap Global]"
+    stocks = _load_watchlist(region=region)
+    print(f"{tag} Loaded {len(stocks)} stocks from watchlist")
+
+    t0 = time.time()
+    priced = _fetch_all_prices(stocks, region=region)
+    print(f"{tag} Fetched prices for {len(priced)}/{len(stocks)} stocks in {time.time() - t0:.1f}s")
+
+    if len(priced) < (10 if region == "india" else 5):
+        print(f"{tag} Too few prices — aborting")
+        return None, priced
+
+    indices = [i for i in (_fetch_index(sym, name) for sym, name in INDEX_SYMBOLS[region]) if i]
+    title = "Sambhavna Portfolio" if region == "india" else "Global Portfolio"
+    img = generate_heatmap(priced, indices, title=title)
+    print(f"{tag} Image generated ({len(img)} bytes)")
+    save_heatmap(img, region)
+    return img, priced
+
+
 def generate_and_send_heatmap():
     now = datetime.now(IST)
     weekday = now.weekday()
@@ -414,27 +457,9 @@ def generate_and_send_heatmap():
     print(f"📊 Generating portfolio heatmap — {now.strftime('%d %b %Y %I:%M %p IST')}")
     print(f"{'='*55}")
 
-    stocks = _load_watchlist()
-    print(f"[Heatmap] Loaded {len(stocks)} stocks from watchlist")
-
-    t0 = time.time()
-    priced = _fetch_all_prices(stocks)
-    elapsed = time.time() - t0
-    print(f"[Heatmap] Fetched prices for {len(priced)}/{len(stocks)} stocks in {elapsed:.1f}s")
-
-    if len(priced) < 10:
-        print("[Heatmap] Too few prices — aborting")
+    img, priced = build_heatmap("india")
+    if not img:
         return
-
-    # Fetch NIFTY and SENSEX
-    indices = []
-    for sym, name in [("^NSEI", "NIFTY"), ("^BSESN", "SENSEX"), ("^NSEBANK", "BANKNIFTY"), ("NIFTY_MIDCAP_100.NS", "MIDCAP"), ("^CNXSC", "SMALLCAP")]:
-        idx = _fetch_index(sym, name)
-        if idx:
-            indices.append(idx)
-
-    img = generate_heatmap(priced, indices)
-    print(f"[Heatmap] Image generated ({len(img)} bytes)")
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
@@ -465,26 +490,9 @@ def generate_and_send_global_heatmap():
     print(f"🌍 Generating global heatmap — {now.strftime('%d %b %Y %I:%M %p IST')}")
     print(f"{'='*55}")
 
-    stocks = _load_watchlist(region="global")
-    print(f"[Heatmap Global] Loaded {len(stocks)} stocks from watchlist")
-
-    t0 = time.time()
-    priced = _fetch_all_prices(stocks, region="global")
-    elapsed = time.time() - t0
-    print(f"[Heatmap Global] Fetched prices for {len(priced)}/{len(stocks)} stocks in {elapsed:.1f}s")
-
-    if len(priced) < 5:
-        print("[Heatmap Global] Too few prices — aborting")
+    img, priced = build_heatmap("global")
+    if not img:
         return
-
-    indices = []
-    for sym, name in [("^GSPC", "S&P 500"), ("^DJI", "DOW JONES"), ("DX-Y.NYB", "DXY"), ("CL=F", "CRUDE OIL")]:
-        idx = _fetch_index(sym, name)
-        if idx:
-            indices.append(idx)
-
-    img = generate_heatmap(priced, indices, title="Global Portfolio")
-    print(f"[Heatmap Global] Image generated ({len(img)} bytes)")
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
