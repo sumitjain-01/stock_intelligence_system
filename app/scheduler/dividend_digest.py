@@ -44,10 +44,12 @@ DIVIDEND_KEYWORDS = ("dividend", "record date", "book closure")
 
 EXTRACT_PROMPT = """You read stock alerts from Indian companies and extract DECLARED dividends.
 
-Return JSON: {"dividends": [{"stock": "<stock name exactly as given>", "type": "Interim|Final|Special", "amount": <rupees per share as a number>, "record_date": "<DD-Mon-YYYY or null>"}]}
+Return JSON: {"dividends": [{"stock": "<stock name exactly as given>", "type": "Interim|Final|Special", "amount": <rupees per share as a number>, "record_date": "<DD-Mon-YYYY or null>", "evidence": "<short quote from the alert showing the board declared it>"}]}
 
 Rules:
-- Only dividends the board has declared, approved or recommended. "Board will consider a dividend" is NOT a declaration.
+- Only a dividend that the alert itself reports as NEWLY declared, approved or recommended by the board in that filing or on that date. "Board will consider a dividend" is NOT a declaration.
+- Ignore past or historical dividends, dividend history, yield discussions, previews ("results on Oct 31, dividend expected"), stock-tips articles and market round-ups that only mention a company's earlier dividend.
+- Prefer company exchange filings and press releases. A news article counts only if it reports the board's decision made that day.
 - amount must be per share in rupees, exactly as stated. If no per-share amount is stated, skip that item.
 - record_date only if the text explicitly calls it the record date. Never infer it from an ex-date, payment date or meeting date. Otherwise null.
 - One entry per company per dividend; merge duplicates.
@@ -155,6 +157,8 @@ def _from_alerts(wl: dict, days: int = 10) -> list:
         sym = name_to_sym.get(str(it.get("stock", "")).strip())
         amt = _amount(it.get("amount"))
         if not sym or not amt:
+            continue
+        if not str(it.get("evidence", "")).strip():
             continue
         rec = str(it.get("record_date") or "").strip()
         out.append({"symbol": sym, "company": wl[sym], "type": str(it.get("type") or "Dividend").title(),
