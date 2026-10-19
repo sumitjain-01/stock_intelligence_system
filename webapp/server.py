@@ -179,6 +179,34 @@ def _costs() -> dict:
     }
 
 
+def _dividends() -> dict:
+    def read(name):
+        try:
+            with open(os.path.join(DATA, name)) as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    rows = []
+    for key, v in read("sent_dividends.json").items():
+        parts = key.split("|")
+        subj = parts[1] if len(parts) > 2 else ""
+        m = re.search(r"(\d+(?:\.\d+)?)", v.get("amount", "") or subj)
+        rows.append({
+            "symbol": v.get("symbol") or parts[0],
+            "company": v.get("company", parts[0]),
+            "type": v.get("type") or ("Interim" if "interim" in subj.lower() else "Final" if subj else ""),
+            "amount": m.group(1) if m else "",
+            "rec_date": v.get("rec_date") or (parts[2] if len(parts) > 2 else ""),
+            "ex_date": v.get("ex_date", ""),
+            "sent_at": v.get("sent_at", ""),
+        })
+    rows.sort(key=lambda r: r["sent_at"], reverse=True)
+    pending = [{"symbol": p.get("symbol"), "company": p.get("company"), "type": p.get("type"),
+                "amount": p.get("amount"), "first_seen": p.get("first_seen")}
+               for p in read("pending_dividends.json").values()]
+    return {"sent": rows, "pending": pending}
+
+
 def _heatmaps() -> list:
     try:
         names = [n for n in os.listdir(HEATMAPS) if HEATMAP_NAME.match(n)]
@@ -283,6 +311,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(_costs())
             except Exception as e:
                 return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+        if p == "/api/dividends":
+            return self._json(_dividends())
         if p == "/api/heatmaps":
             with _jobs_lock:
                 jobs = dict(_jobs)

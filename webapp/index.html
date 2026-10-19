@@ -149,6 +149,7 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
       <button data-tab="watchlist">Watchlist</button>
       <button data-tab="news">News</button>
       <button data-tab="heatmaps">Heatmaps</button>
+      <button data-tab="dividends">Dividends</button>
       <button data-tab="costs">Costs</button>
     </nav>
     <button id="theme" title="Switch theme" aria-label="Switch theme">◐</button>
@@ -231,6 +232,21 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
       <span class="hint" id="gen-status" style="margin:0"></span>
     </div>
     <div class="hmlist" id="hmlist"></div>
+  </section>
+
+  <section id="dividends" hidden>
+    <h1>Dividend log</h1>
+    <p class="sub">Every dividend the bot has confirmed and sent for your Indian watchlist, newest first.</p>
+    <div id="d-pending" class="note" hidden></div>
+    <div class="toolbar">
+      <input type="search" id="d-q" placeholder="Search company or symbol" style="flex:1;min-width:180px">
+      <button class="btn" id="d-csv" type="button">Download CSV</button>
+    </div>
+    <p class="hint" id="d-count"></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Company</th><th>Symbol</th><th>Type</th><th class="r">₹ / share</th><th>Record date</th><th>Ex-date</th><th>Sent</th></tr></thead>
+      <tbody id="d-body"></tbody>
+    </table></div>
   </section>
 
   <section id="costs" hidden>
@@ -479,6 +495,35 @@ async function loadCosts(){
   $('#fixed-rows').replaceChildren(...(c.fixed.length?c.fixed:[{name:'',inr:''}]).map(fixedRow)); sumFixed();
 }
 loaders.costs = loadCosts;
+
+/* dividends */
+let divRows=[];
+const fmtSent = t => t ? new Date(t.replace(' ','T')+':00+05:30').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : '—';
+function renderDiv(){
+  const q=$('#d-q').value.trim().toLowerCase();
+  const rows=divRows.filter(r=>!q||(r.company+' '+r.symbol).toLowerCase().includes(q));
+  $('#d-count').textContent = `${rows.length} dividend${rows.length===1?'':'s'}`;
+  $('#d-body').replaceChildren(...(rows.length?rows.map(r=>el('tr',{},
+    el('td',{textContent:r.company}), el('td',{className:'sym',textContent:r.symbol}),
+    el('td',{textContent:r.type||'—'}), el('td',{className:'r',textContent:r.amount?'₹'+r.amount:'—'}),
+    el('td',{textContent:r.rec_date||'—'}), el('td',{className:'num',textContent:r.ex_date||'—'}),
+    el('td',{className:'num',textContent:fmtSent(r.sent_at)}))):
+    [el('tr',{},el('td',{colSpan:7,textContent:'No dividends logged yet.',style:'text-align:center;color:var(--mute);padding:24px'}))]));
+}
+async function loadDiv(){
+  const d=await api('/api/dividends'); divRows=d.sent; renderDiv();
+  const p=$('#d-pending'); p.hidden=!d.pending.length;
+  p.textContent = d.pending.length ? '⏳ Declared, waiting for record date: ' + d.pending.map(x=>`${x.symbol} (${x.type} ₹${x.amount})`).join(', ') + ' — added here once the date is announced.' : '';
+}
+$('#d-q').oninput=renderDiv;
+$('#d-csv').onclick=()=>{
+  const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const lines=[['Company','Symbol','Type','Amount per share (INR)','Record date','Ex-date','Sent'].map(esc).join(',')]
+    .concat(divRows.map(r=>[r.company,r.symbol,r.type,r.amount,r.rec_date,r.ex_date,r.sent_at].map(esc).join(',')));
+  const a=el('a',{href:URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'})),download:'dividends.csv'});
+  document.body.append(a); a.click(); a.remove();
+};
+loaders.dividends=loadDiv;
 const fromHash = () => show(location.hash.slice(1).replace(/[^a-z]/g,''));
 addEventListener('hashchange', fromHash);
 fromHash();

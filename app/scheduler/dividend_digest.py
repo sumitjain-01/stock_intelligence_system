@@ -236,9 +236,10 @@ def mark_as_sent(dividends: list):
     now = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
     for d in dividends:
         log[_key(d["symbol"], d["amount"])] = {
-            "sent_at": now, "company": d["company"], "amount": d["amount"], "rec_date": d["rec_date"]}
-    cutoff = (datetime.now(IST) - timedelta(days=180)).strftime("%Y-%m-%d")
-    _write(SENT_LOG, {k: v for k, v in log.items() if v.get("sent_at", "9999") >= cutoff})
+            "sent_at": now, "symbol": d["symbol"], "company": d["company"], "type": d.get("type", ""),
+            "amount": d["amount"], "rec_date": d["rec_date"], "ex_date": d.get("ex_date", ""),
+            "source": d.get("source", "")}
+    _write(SENT_LOG, log)   # kept permanently — it is the dashboard's dividend history
 
 
 async def send_weekly_dividend_digest():
