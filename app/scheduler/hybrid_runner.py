@@ -279,20 +279,16 @@ async def run_pipeline():
     india_gnews        = {}   # stock_symbol → [articles]
 
     if run_india:
-        # Filings only during market hours (9 AM – 6 PM IST) to reduce API load
-        _filing_hours = _indian_market_open() or (9 <= __import__("datetime").datetime.now(_IST).hour < 18)
-        if _filing_hours:
-            # BSE permanently blocked Oracle Cloud IPs (Sep 2026) — skip
-            print("📥 Fetching NSE filings...")
-            _watchlist_symbols = []
-            for s in INDIAN_WATCHLIST:
-                _raw = s.get("symbol", "")
-                sym = "" if pd.isna(_raw) else str(_raw).strip().upper()
-                if sym and sym not in ("", "NAN", "N/A"):
-                    _watchlist_symbols.append(sym)
-            nse_filings = fetch_nse_filings(watchlist_symbols=_watchlist_symbols)
-        else:
-            print("📥 Skipping filings (off-market hours — no new filings)")
+        # Every India cycle, not just market hours: most results are filed
+        # after the 3:30 PM close (IREDA Q2 landed at 7:31 PM).
+        print("📥 Fetching NSE filings...")
+        _watchlist_symbols = []
+        for s in INDIAN_WATCHLIST:
+            _raw = s.get("symbol", "")
+            sym = "" if pd.isna(_raw) else str(_raw).strip().upper()
+            if sym and sym not in ("", "NAN", "N/A"):
+                _watchlist_symbols.append(sym)
+        nse_filings = fetch_nse_filings(watchlist_symbols=_watchlist_symbols)
 
         print("💰 Fetching corporate actions...")
         corporate_actions = fetch_corporate_actions(

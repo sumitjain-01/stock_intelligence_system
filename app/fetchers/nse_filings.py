@@ -131,11 +131,13 @@ def _fetch_from_api() -> list | None:
     global _cached_session
 
     session = _new_session()
-    today = datetime.now(IST).strftime("%d-%m-%Y")
+    now = datetime.now(IST)
+    # From yesterday: the bot sleeps midnight–6:30 AM, so late-night filings
+    # would otherwise never be seen. Already-sent ones are caught by dedup.
     params = {
         "index": "equities",
-        "from_date": today,
-        "to_date": today,
+        "from_date": (now - timedelta(days=1)).strftime("%d-%m-%Y"),
+        "to_date": now.strftime("%d-%m-%Y"),
     }
 
     for attempt in range(3):
