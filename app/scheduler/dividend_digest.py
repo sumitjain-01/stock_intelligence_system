@@ -1,7 +1,8 @@
 """
 dividend_digest.py
 ------------------
-Weekly dividend round-up for the Indian watchlist, sent Friday 5:00 PM IST.
+Dividend updates for the Indian watchlist. Runs every evening (Mon–Sat 7:00 PM
+IST) and sends a message only when a dividend is newly confirmed.
 
 Two sources, because neither is complete on its own:
   1. NSE corporate actions — structured and authoritative, but it lags: a
@@ -214,9 +215,9 @@ def collect() -> tuple:
 
 def format_message(ready: list, held: list) -> str:
     now = datetime.now(IST)
-    lines = [f"💰 <b>Weekly Dividend Update</b>", f"📅 {now.strftime('%-d %b %Y')}", ""]
+    lines = [f"💰 <b>Dividend Update</b>", f"📅 {now.strftime('%-d %b %Y')}", ""]
     if not ready:
-        lines.append("No new dividends with a confirmed record date from your watchlist this week.")
+        lines.append("No new dividends with a confirmed record date from your watchlist.")
     for d in ready:
         lines += [f"🏢 <b>{d['company']}</b> ({d['symbol']})",
                   f"💰 {d['type']} Dividend — ₹{d['amount']} per share",
@@ -241,20 +242,21 @@ def mark_as_sent(dividends: list):
 
 
 async def send_weekly_dividend_digest():
-    print("\n💰 Generating weekly dividend digest...")
+    print("\n💰 Checking for new dividends...")
     try:
         ready, held = collect()
     except Exception as e:
         print(f"  ⚠️  Dividend collection failed: {type(e).__name__}: {e}")
-        await send_india("💰 <b>Weekly Dividend Update</b>\n\n⚠️ Couldn't reach NSE this week — "
-                         "dividends will be included in next week's update.")
         raise
     print(f"  {len(ready)} ready, {len(held)} awaiting record date")
+    if not ready:
+        print("✅ Nothing new — no message sent")
+        return
     ok = await send_india(format_message(ready, held))
     if ok is False:
         raise RuntimeError("Dividend digest delivery failed")
     mark_as_sent(ready)
-    print("✅ Weekly dividend digest sent!")
+    print("✅ Dividend update sent!")
 
 
 if __name__ == "__main__":

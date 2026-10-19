@@ -110,8 +110,8 @@ def _overdue_briefings() -> list:
     if weekday < 5:
         due.append(("global", 8, 30, "Global morning brief"))    # 07:30 + 1h
         due.append(("india", 19, 0, "India closing brief"))      # 18:00 + 1h
-    if weekday == 4:
-        due.append(("dividend", 18, 0, "Weekly dividend digest"))  # 17:00 + 1h
+    if weekday < 6:
+        due.append(("dividend", 20, 0, "Daily dividend check"))   # 19:00 + 1h
 
     state = _read_json("data/briefing_last_run.json", {})
     late = []
