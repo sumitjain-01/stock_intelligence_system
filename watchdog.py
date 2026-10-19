@@ -125,12 +125,68 @@ def _overdue_briefings() -> list:
     return late
 
 
+NSE_HEALTH_FILE  = "data/nse_health.json"
+NSE_ALERT_FILE   = "data/nse_alert_state.json"
+NSE_FAIL_LIMIT   = 3          # consecutive failed filing fetches before warning
+NSE_RENOTIFY_MIN = 6 * 60
+
+
+def _notify(msg: str):
+    try:
+        asyncio.run(send_message(msg))
+        print("[watchdog] notification sent")
+    except Exception as e:
+        print(f"[watchdog] Telegram failed, trying Discord fallback: {e}")
+        try:
+            _send_sync_discord(msg)
+        except Exception as e2:
+            print(f"[watchdog] Discord fallback also failed: {e2}")
+
+
+def _check_nse():
+    """Warn once when NSE keeps refusing the bot (possible IP block); confirm on recovery."""
+    h = _read_json(NSE_HEALTH_FILE, {})
+    st = _read_json(NSE_ALERT_FILE, {})
+    fails = int(h.get("consecutive_failures", 0) or 0)
+    stamp = datetime.now(IST).strftime("%d %b %Y, %H:%M IST")
+    now = time.time()
+
+    if fails >= NSE_FAIL_LIMIT:
+        if st.get("alerted") and now - st.get("notified_at", 0) < NSE_RENOTIFY_MIN * 60:
+            print(f"[watchdog] NSE still failing ({fails}) — already warned")
+            return
+        err = h.get("last_error", "unknown")
+        likely = "NSE may be blocking the server" if any(c in err for c in ("401", "403", "429")) \
+            else "NSE is not responding"
+        _notify(
+            f"🚨 <b>Portfolio Radar — NSE not reachable</b>\n\n"
+            f"The last {fails} attempts to fetch company filings from NSE failed ({err}). "
+            f"{likely}.\n\n"
+            f"Until this clears, results, dividends and other exchange filings may not reach you. "
+            f"Google News alerts are unaffected.\n\n"
+            f"Last successful fetch: {h.get('last_ok', 'unknown')}\n🕒 {stamp}")
+        st = {"alerted": True, "notified_at": now}
+    elif st.get("alerted") and fails == 0:
+        _notify(f"✅ <b>Portfolio Radar — NSE back to normal</b>\n\n"
+                f"Company filings are being fetched again.\n🕒 {stamp}")
+        st = {"alerted": False}
+    else:
+        return
+    try:
+        with open(NSE_ALERT_FILE, "w") as f:
+            json.dump(st, f)
+    except Exception:
+        pass
+
+
 def main():
     now = time.time()
 
     if _in_off_window():
         print("[watchdog] inside scheduled off window (midnight–6:30 AM IST) — skipping checks")
         return
+
+    _check_nse()
 
     late = _overdue_briefings()
     active   = _service_active()

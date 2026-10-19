@@ -8,6 +8,8 @@ Anti-detection: randomised UA/headers, long session TTL, response caching
 to minimise API calls, randomised delays between retries.
 """
 
+import os
+import json
 import requests
 import time
 import random
@@ -126,6 +128,32 @@ def fetch_nse_filings(watchlist_symbols: list = None) -> list:
     return filings
 
 
+HEALTH_FILE = os.path.join(os.path.dirname(__file__), "..", "..", "data", "nse_health.json")
+
+
+def _record_health(ok: bool, error: str = ""):
+    """Read by watchdog.py, which warns on Telegram if NSE keeps refusing us."""
+    try:
+        try:
+            with open(HEALTH_FILE) as f:
+                h = json.load(f)
+        except Exception:
+            h = {}
+        now = datetime.now(IST).isoformat(timespec="seconds")
+        if ok:
+            h.update({"consecutive_failures": 0, "last_ok": now})
+        else:
+            h["consecutive_failures"] = h.get("consecutive_failures", 0) + 1
+            h.update({"last_error": error[:200], "last_error_at": now})
+        os.makedirs(os.path.dirname(HEALTH_FILE), exist_ok=True)
+        tmp = HEALTH_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(h, f)
+        os.replace(tmp, HEALTH_FILE)
+    except Exception as e:
+        print(f"[NSE Filings] health record failed (ignored): {e}")
+
+
 def _fetch_from_api() -> list | None:
     """Single API call with retries. Returns list of announcements or None."""
     global _cached_session
@@ -140,6 +168,7 @@ def _fetch_from_api() -> list | None:
         "to_date": now.strftime("%d-%m-%Y"),
     }
 
+    last_err = ""
     for attempt in range(3):
         try:
             # Randomised delay before request (looks more human)
@@ -150,6 +179,7 @@ def _fetch_from_api() -> list | None:
 
             if r.status_code != 200:
                 print(f"[NSE Filings] HTTP {r.status_code} (attempt {attempt+1}/3)")
+                last_err = f"HTTP {r.status_code}"
                 _cached_session = None
                 session = _new_session()
                 continue
@@ -157,16 +187,20 @@ def _fetch_from_api() -> list | None:
             data = r.json()
             if not isinstance(data, list):
                 print(f"[NSE Filings] Unexpected response type: {type(data)}")
+                _record_health(False, f"unexpected response ({type(data).__name__})")
                 return None
 
             print(f"[NSE Filings] {len(data)} announcements today")
+            _record_health(True)
             return data
 
         except Exception as e:
             print(f"[NSE Filings] {type(e).__name__}: {e} (attempt {attempt+1}/3)")
+            last_err = type(e).__name__
             _cached_session = None
             session = _new_session()
 
+    _record_health(False, last_err or "unknown error")
     return None
 
 
