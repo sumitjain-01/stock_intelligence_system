@@ -8,8 +8,9 @@ Two sources, because neither is complete on its own:
      dividend declared with results often isn't listed until days later. The
      `subject=Dividend` filter also silently excludes "Interim Dividend", so we
      fetch every action in the window and filter on the subject text ourselves.
-  2. The week's own sent alerts (results filings, press releases) — catches
-     declarations immediately; AI extracts amount + record date.
+  2. The week's NSE exchange filings (results outcomes, press releases) —
+     catches declarations immediately; AI extracts amount + record date. News
+     articles are excluded: they routinely re-run last year's dividends.
 
 Only complete records (amount AND record date) are sent. A declaration whose
 record date isn't known yet is held in data/pending_dividends.json and sent on
@@ -129,6 +130,7 @@ def _from_alerts(wl: dict, days: int = 10) -> list:
     name_to_sym = {v: k for k, v in wl.items()}
     cands = [a for a in get_alerts_since(days, region="IN")
              if a.get("stock") in name_to_sym
+             and "nse" in str(a.get("source", "")).lower()   # exchange filings only — news recycles old dividends
              and any(k in f"{a.get('title','')} {a.get('summary','')}".lower() for k in DIVIDEND_KEYWORDS)]
     if not cands:
         return []
