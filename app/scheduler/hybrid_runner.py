@@ -188,7 +188,8 @@ def _save_last_alert_time():
 # ── Region run-timing ─────────────────────────────────────────────────────────
 # Schedule rules (all times IST):
 #   Indian news : every 15 min during market hours (09:00–16:00)
-#                 every 30 min outside market hours
+#                 every 60 min in the evening (16:00–midnight)
+#                 every 30 min in the morning before the open (06:30–09:00)
 #   Global news : every 30 min always
 # The pipeline still fires on the APScheduler cron (every 15 min weekdays);
 # these helpers decide whether each region actually runs this cycle.
@@ -198,7 +199,9 @@ _IST = __import__("datetime").timezone(__import__("datetime").timedelta(hours=5,
 _MARKET_OPEN  = (9,  0)   # 09:00 IST
 _MARKET_CLOSE = (16, 0)   # 16:00 IST
 _INDIA_FAST_SECS  = 15 * 60   # 15 min during market hours
-_INDIA_SLOW_SECS  = 30 * 60   # 30 min outside market hours
+_INDIA_SLOW_SECS  = 30 * 60   # 30 min before the open
+_INDIA_EVENING_SECS = 60 * 60 # 60 min after the close
+_SLACK_SECS       = 600       # last-run is stamped when India finishes; absorbs scan time so 60 stays 60, not 75
 _GLOBAL_SECS      = 30 * 60   # 30 min always
 
 
@@ -229,8 +232,13 @@ def _indian_market_open() -> bool:
 def _should_run_india(times: dict) -> bool:
     last = times.get("india", 0)
     elapsed = time.time() - last
-    threshold = _INDIA_FAST_SECS if _indian_market_open() else _INDIA_SLOW_SECS
-    return elapsed >= threshold
+    if _indian_market_open():
+        threshold = _INDIA_FAST_SECS
+    elif __import__("datetime").datetime.now(_IST).hour >= _MARKET_CLOSE[0]:
+        threshold = _INDIA_EVENING_SECS
+    else:
+        threshold = _INDIA_SLOW_SECS
+    return elapsed >= threshold - _SLACK_SECS
 
 
 def _should_run_global(times: dict) -> bool:
