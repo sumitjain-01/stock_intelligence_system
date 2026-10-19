@@ -20,7 +20,7 @@ HIGH_SIGNAL_KEYWORDS = [
 
     # Results & Earnings
     "results", "earnings", "revenue", "profit", "loss", "ebitda",
-    "quarterly", "annual", "financial result", "q1", "q2", "q3", "q4",
+    "quarterly", "annual", "financial result", "financial statement", "q1", "q2", "q3", "q4",
     "fy25", "fy26", "fy27", "half year", "full year", "xbrl",
 
     # Board & Meetings
@@ -85,12 +85,26 @@ BSE_ALWAYS_PASS_PATTERNS = [
     "outcome of board",
     "press release",
     "financial results",
+    "financial statement",
     "investor presentation",
     "compliances",
     "announcement under",
     "has submitted",
     "submission of",
     "copy of",
+]
+
+# ── ROUTINE FILINGS: blocked before the AI sees them ─────────────
+# Checked first, so they lose even if a high-signal word also appears.
+ROUTINE_NOISE_PATTERNS = [
+    "reg 74(5)", "regulation 74", "dematerialisation", "dematerialization",
+    "rematerialisation", "rematerialization", "compliance certificate",
+    "secretarial compliance", "secretarial audit", "corporate governance report",
+    "reconciliation of share capital", "investor grievance", "investor complaint",
+    "newspaper publication", "newspaper advertisement", "copy of newspaper",
+    "link of recording", "audio recording", "trading window",
+    "loss of share certificate", "lost share certificate", "duplicate share certificate",
+    "familiarisation programme", "familiarization programme",
 ]
 
 # ── LOW QUALITY SOURCE DOMAINS to ignore ─────────────────────────
@@ -113,6 +127,9 @@ def is_high_signal(title: str) -> bool:
         return False
 
     title_lower = title.lower()
+
+    if any(p in title_lower for p in ROUTINE_NOISE_PATTERNS):
+        return False
 
     # BSE filings always pass — don't filter exchange filings
     for pattern in BSE_ALWAYS_PASS_PATTERNS:
