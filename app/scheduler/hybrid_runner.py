@@ -492,7 +492,6 @@ async def run_pipeline():
         is_hot                = stock_bse_code in hot_stocks   # moving >3%
         company_alerts_sent   = 0
         max_company_alerts    = 5 if is_hot else 2   # more alerts for hot stocks
-        results_alert_sent    = False  # only 1 financial-results alert per company per run
 
         if is_hot:
             print(f"    🔥 HOT STOCK ({hot_stocks[stock_bse_code]['change_pct']}%) — relaxing filter")
@@ -505,18 +504,6 @@ async def run_pipeline():
 
             title  = update["title"]
             source = update.get("source", "")
-
-            # Deduplicate financial results: only 1 per company per run
-            # (same PDF can arrive via BSE Filing AND Corporate Action — Financial Results)
-            title_lower = title.lower()
-            is_results = any(w in title_lower for w in [
-                "financial result", "quarterly result", "annual result",
-                "q1", "q2", "q3", "q4", "half year", "audited", "unaudited",
-                "board meeting", "outcome of board",
-            ])
-            if is_results and results_alert_sent:
-                print(f"    ⏭️  Results alert already sent for {stock_name}, skipping: {title[:60]}")
-                continue
 
             if is_duplicate(title, link=update.get("link", "")):
                 print(f"    ⚠️  Duplicate: {title[:70]}")
@@ -562,8 +549,6 @@ async def run_pipeline():
                 if sent:
                     alerts_sent += 1
                     company_alerts_sent += 1
-                    if is_results:
-                        results_alert_sent = True
                     print(f"    📲  Sent! [{_dt.now().strftime('%Y-%m-%d %H:%M:%S')}]")
             except Exception as e:
                 print(f"    Telegram Error: {e}")
