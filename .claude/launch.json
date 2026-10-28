@@ -4,8 +4,24 @@
     {
       "name": "chartix-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master", "run", "dev"],
-      "port": 3000
+      "runtimeArgs": [
+        "--prefix",
+        "/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master",
+        "run",
+        "dev",
+        "--",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "stock-dashboard",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "webapp/server.py"
+      ],
+      "port": 1409
     }
   ]
 }
