@@ -1,20 +1,45 @@
 # Stock Intelligence System — News Bot
 
-This is Sumit Jain's automated stock news monitoring and alerting bot.
+Sumit Jain's automated stock news bot. Sumit is a non-coder (CMT charterholder): explain in plain language, give one clear recommendation, show real command output (never invent sample output). Last updated 2026-10-28.
 
-## What this project is
-- Monitors Indian and global stocks for news (BSE filings, Google News, RSS)
-- Sends AI-summarised alerts to Telegram and Discord
-- Runs on an Oracle Cloud server (1GB box) as `stockbot.service`
-- Sends daily EOD briefings and morning briefings
+**This is NOT Chartix** (the CMT exam-prep website). Chartix lives at `/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master` (trailing space after `Chartix.in` — quote the path). Keep Chartix files out of this repo.
 
-## Key facts
-- Deploy: `./deploy-to-server.sh` (push → server pulls → systemd restart)
-- Restart: `systemctl restart stockbot` — never pkill
-- Scheduling: Indian stocks 15 min (market hrs 9–4), 30 min off-hours; global 30 min always; off midnight–6:30 AM IST
-- AI: OpenAI only (Claude code removed after A/B test June 2026)
-- Memory: 1GB box, bot leaks to ~650MB — watchdog handles OOM restarts
+## What it does
+Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Discord, plus briefings, heatmaps and a dividend update.
+- **Sources:** Google News, NSE corporate announcements (filings), RSS (ET/Livemint), SEC EDGAR (global), Yahoo Finance (prices/indices), NSE bulk/block deals, insider trades, FII/DII. BSE is permanently blocked and removed.
+- **AI:** OpenAI only (gpt-4.1 for summaries/briefs/dividend extraction; embeddings for story dedup). ~₹450–1,000/month.
+- **Delivery:** Telegram goes through Tor (SOCKS5 127.0.0.1:9050) because India blocks Telegram — never remove Tor. Every alert is mirrored to Discord (`#india-stocks`, `#international-stocks`).
+- **Pipeline** (`app/scheduler/hybrid_runner.py`): fetch → match stock → freshness/dedup → noise filters → AI summary → send → record in `data/sent_alerts.json`.
 
-## What this project is NOT
-- This is NOT Chartix (the CMT exam prep website)
-- Chartix lives at: `/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master`
+## Where things are
+- Code (Mac): `/Users/sumitjain/Downloads/stock_intelligence_system` · GitHub: `sumitjain-01/stock_intelligence_system` (private, branch `main`).
+- Server: Oracle Cloud 1 GB box, `ubuntu@140.238.245.114`, SSH key `~/Documents/SUMIT/ssh-key-2026-05-27.key`, code at `~/stock_intelligence_system`, service `stockbot.service`.
+- Secrets: `.env` exists ONLY on the server (gitignored). Never print, paste or commit keys. Change `.env` over SSH.
+- Docs: `product_audit/` (10-file architecture/feature/risk audit), `HANDOFF_CONTEXT.md` (local only, not in git), Claude memory notes in `~/.claude/projects/-Users-sumitjain-Downloads-stock-intelligence-system/memory/` (start at `MEMORY.md`).
+- Web dashboard "Sambhavna Desk": `webapp/server.py` + `webapp/index.html`, stdlib only. Run locally with launch config `stock-dashboard` → http://localhost:1409 (preview: uses a copied snapshot of server data). Tabs: Overview, Watchlist, News, Heatmaps, Dividends, Costs.
+
+## Schedules (IST)
+- In-bot (APScheduler, `start_scheduler()`): scan every 15 min Mon–Fri (weekends hourly). India runs every 15 min 9:00–16:00, **hourly 16:00–midnight**, every 30 min 6:30–9:00; global every 30 min. Night sleep midnight–6:30 AM (systemd timers stop/start the service). NSE filings are fetched on every India cycle (window = yesterday + today). India heatmap Mon–Fri 4:00 PM; global heatmap Mon–Sat 6:40 AM; weekly summary Sat 5 PM; alert stats 1st and 15th 10 AM.
+- Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-watchdog` every 15 min, `botdash` (old static dashboard on :8443).
+- Watchdog restarts a stalled bot and sends Telegram warnings: bot stalled, briefing missed, NSE refusing requests (3 failures in a row).
+
+## Watchlists (as of 2026-10-28: 68 Indian, 48 global)
+- Source of truth = `indian_watchlist.csv` / `global_watchlist.csv` **plus** `data/watchlist_overrides.json` (dashboard edits; gitignored, survives deploys). **Always read watchlists through `app/store/watchlist.py` (`load_indian_watchlist`, `load_global_watchlist`) — never `pd.read_csv` the CSVs.**
+- Indian stocks are keyed by NSE `symbol`; global by ticker. Sumit edits by telling Claude "add/remove X" → edit the CSV → commit/push → deploy.
+
+## Operating rules (hard-won)
+- Deploy: `./deploy-to-server.sh`, or `git push` then `ssh … "cd stock_intelligence_system && git pull && sudo systemctl restart stockbot"`. Restart with systemctl only, **never pkill**.
+- **Do not restart the bot within ~2 minutes before a scheduled job** (India heatmap 4:00 PM, global heatmap 6:40 AM). If one is missed, send it by hand: `set -a; source .env; set +a; python3 -m app.fetchers.heatmap` (add `global` for the global one).
+- **Never wipe `data/seen_news.json`** — it causes a spam flood of every recent article.
+- Never re-add a per-stock daily alert cap (Sumit rejected it: could silently drop material news).
+- Alert-path title filters live in `app/filters/source_filter.py` (`ROUTINE_NOISE_PATTERNS`, high-signal keywords). `materiality_filter.py` is only used by briefings — editing it does not affect alerts.
+- Max 2 alerts per company per scan cycle; results filings are never gated by an earlier results alert.
+- 1 GB RAM: the bot leaks to ~650 MB; don't add resident services or heavy libraries (Pillow only for heatmaps; no matplotlib).
+- Show the user real output; verify on the server after every deploy (service active, counts, log lines). Logs: `logs/output.log` (line-buffered), `logs/briefings.log`, `logs/watchdog.log`.
+
+## Known gaps / next steps
+1. Put the web dashboard on the server behind a password + domain with HTTPS (needs `DASHBOARD_PASSWORD`, `RESTART_CMD`); then retire the old :8443 dashboard.
+2. `app/telegram/command_handler.py` still writes the CSVs directly (lost on next deploy) — route it through `app/store/watchlist.py`.
+3. No automated tests. No backups of `data/*.json` (sent alerts, dedup, dividend log exist only on the server).
+4. The git remote URL on the Mac has a GitHub token typed into it — replace with a plain URL/SSH and revoke that token.
+5. Cost per extra feature scales with AI calls; watch alerts/day more than rupees.
