@@ -2,6 +2,8 @@ import os
 import signal
 import sys
 
+sys.stdout.reconfigure(line_buffering=True)   # log lines appear immediately, not after an 8 KB buffer fills
+sys.stderr.reconfigure(line_buffering=True)
 # ── PID lock — prevent two instances running at the same time ──────────────
 _PID_FILE = "data/bot.pid"
 os.makedirs("data", exist_ok=True)
