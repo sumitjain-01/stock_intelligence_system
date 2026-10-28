@@ -50,6 +50,16 @@ _MIN_NAME_LEN = 6
 _AMBIGUOUS_TICKERS = {"IPL", "LTM", "BBL", "NFL"}
 
 
+# Same brand, different listed company. A ticker/brand hit followed by one of
+# these words is NOT the watchlist stock (Reliance Power != Reliance Industries).
+# Subsidiaries of the watchlist company (Reliance Jio, Reliance Retail) are not listed.
+_OTHER_COMPANIES = {
+    "RELIANCE": re.compile(
+        r"\bRELIANCE\s+(POWER|INFRA\w*|COMMUNICATIONS?|CAPITAL|NAVAL|HOME\s+FINANCE|"
+        r"DEFENCE|ENTERTAINMENT|SECURITIES|GENERAL|LIFE|BROADCAST\w*)\b"),
+}
+
+
 def short_name(name: str) -> str:
     """'Alkyl Amines Chemicals Ltd.' -> 'Alkyl Amines Chemicals'"""
     n = (name or "").strip()
@@ -97,4 +107,7 @@ def matches_stock(title: str, name: str, symbol: str = "") -> bool:
         return True
     if _name_hit(short_name(name), title_upper):
         return True
+    other = _OTHER_COMPANIES.get(sym)
+    if other and other.search(title_upper):
+        return False
     return _ticker_hit(sym, title_raw, title_upper)
