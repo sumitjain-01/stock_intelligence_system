@@ -23,7 +23,7 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 - Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-watchdog` every 15 min, `botdash` (old static dashboard on :8443).
 - Watchdog restarts a stalled bot and sends Telegram warnings: bot stalled, briefing missed, NSE refusing requests (3 failures in a row).
 
-## Watchlists (as of 2026-10-28: 69 Indian, 48 global)
+## Watchlists (as of 2026-10-28: 68 Indian, 48 global)
 - Source of truth = `indian_watchlist.csv` / `global_watchlist.csv` **plus** `data/watchlist_overrides.json` (dashboard edits; gitignored, survives deploys). **Always read watchlists through `app/store/watchlist.py` (`load_indian_watchlist`, `load_global_watchlist`) — never `pd.read_csv` the CSVs.**
 - Indian stocks are keyed by NSE `symbol`; global by ticker. Sumit edits by telling Claude "add/remove X" → edit the CSV → commit/push → deploy.
 
