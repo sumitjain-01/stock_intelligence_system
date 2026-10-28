@@ -18,6 +18,7 @@ from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
+from app.fetchers.yahoo_symbols import yahoo_candidates
 from PIL import Image, ImageDraw, ImageFont
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -81,7 +82,8 @@ def _load_watchlist(region: str = "india") -> list:
     for row in rows:
         sym = str(row.get("symbol", "") or "").strip()
         if sym:
-            stocks.append({"symbol": sym, "name": str(row.get("name", "") or "").strip()})
+            stocks.append({"symbol": sym, "name": str(row.get("name", "") or "").strip(),
+                           "exchange": str(row.get("exchange", "") or "").strip()})
     return stocks
 
 
@@ -126,43 +128,27 @@ def _fetch_price(symbol: str) -> dict | None:
     return None
 
 
-_GLOBAL_YAHOO_MAP = {
-    "386":   "0386.HK",
-    "5406":  "5406.T",
-    "ERA":   "ERA.PA",
-    "TKMS":  "TKA.DE",
-    "HSCEI": "^HSCE",
-    "BP.":   "BP.L",
-    "TOU":   "TOU.TO",
-    "SGN":   "SGN.V",
-    "7731":  "7731.T",
-    "STO":   "STO.AX",
-    "SDF":   "SDF.DE",
-    "REP":   "REP.MC",
-    "2600":  "2600.HK",
-}
-
-
-def _fetch_price_global(symbol: str) -> dict | None:
-    yahoo_sym = _GLOBAL_YAHOO_MAP.get(symbol, symbol)
-    try:
-        r = requests.get(
-            YAHOO_CHART.format(yahoo_sym),
-            headers=YH_HEADERS,
-            timeout=15,
-        )
-        if r.status_code != 200:
-            return None
-        meta = r.json()["chart"]["result"][0]["meta"]
-        price = meta.get("regularMarketPrice")
-        prev = meta.get("previousClose") or meta.get("chartPreviousClose")
-        if not price or not prev:
-            return None
-        chg = price - prev
-        pct = (chg / prev) * 100.0
-        return {"price": price, "change": chg, "pct": pct}
-    except Exception:
-        return None
+def _fetch_price_global(symbol: str, exchange: str = "") -> dict | None:
+    for yahoo_sym in yahoo_candidates(symbol, exchange):
+        try:
+            r = requests.get(
+                YAHOO_CHART.format(yahoo_sym),
+                headers=YH_HEADERS,
+                timeout=15,
+            )
+            if r.status_code != 200:
+                continue
+            meta = r.json()["chart"]["result"][0]["meta"]
+            price = meta.get("regularMarketPrice")
+            prev = meta.get("previousClose") or meta.get("chartPreviousClose")
+            if not price or not prev:
+                continue
+            chg = price - prev
+            pct = (chg / prev) * 100.0
+            return {"price": price, "change": chg, "pct": pct}
+        except Exception:
+            continue
+    return None
 
 
 def _fetch_all_prices(stocks: list, region: str = "india") -> list:
@@ -172,7 +158,8 @@ def _fetch_all_prices(stocks: list, region: str = "india") -> list:
         futures = {}
         for s in stocks:
             time.sleep(random.uniform(0.05, 0.15))
-            futures[pool.submit(fetch_fn, s["symbol"])] = s
+            args = (s["symbol"],) if region == "india" else (s["symbol"], s.get("exchange", ""))
+            futures[pool.submit(fetch_fn, *args)] = s
 
         for future in as_completed(futures):
             s = futures[future]
@@ -515,17 +502,15 @@ def generate_and_send_global_heatmap():
     send_heatmap_telegram(img, tg_caption)
 
 
-def _fetch_weekly_change(symbol: str, region: str = "india") -> dict | None:
+def _fetch_weekly_change(symbol: str, region: str = "india", exchange: str = "") -> dict | None:
     """Fetch 5-day price change from Yahoo Finance."""
     if region == "india":
         suffixes = [".NS", ".BO"]
+        candidates = [f"{symbol}{sfx}" for sfx in suffixes]
     else:
-        mapped = _GLOBAL_YAHOO_MAP.get(symbol, symbol)
-        suffixes = [("" if mapped != symbol else "")]
-        symbol = mapped
+        candidates = yahoo_candidates(symbol, exchange)
 
-    for suffix in suffixes:
-        yahoo_sym = f"{symbol}{suffix}" if suffix else symbol
+    for yahoo_sym in candidates:
         try:
             r = requests.get(
                 YAHOO_CHART.format(yahoo_sym),

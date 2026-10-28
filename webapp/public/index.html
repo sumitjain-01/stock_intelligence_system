@@ -198,7 +198,14 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
     <form class="addform" id="addform" autocomplete="off">
       <label>Company name<input type="text" name="name" required placeholder="Deepak Nitrite Ltd"></label>
       <label><span id="sym-label">NSE symbol</span><input type="text" name="symbol" required placeholder="DEEPAKNTR" style="text-transform:uppercase"></label>
-      <label><span id="x-label">BSE code (optional)</span><input type="text" name="extra" placeholder="506401"></label>
+      <label><span id="x-label">BSE code (optional)</span><input type="text" name="extra" placeholder="506401">
+        <select name="exchange" hidden>
+          <option value="NYSE">NYSE (US)</option><option value="NASDAQ">NASDAQ (US)</option>
+          <option value="TSX">TSX / TSX-V (Canada)</option><option value="ASX">ASX (Australia)</option>
+          <option value="LSE">LSE (London)</option><option value="XETR">XETRA (Germany)</option>
+          <option value="EURONEXT">Euronext (Paris)</option><option value="BME">BME (Madrid)</option>
+          <option value="HKEX">HKEX (Hong Kong)</option><option value="TSE">TSE (Tokyo)</option>
+        </select></label>
       <button class="btn primary" type="submit">Add stock</button>
     </form>
     <p class="hint" id="wl-hint">Use the exact NSE symbol — it's what the bot uses to fetch filings and prices.</p>
@@ -442,17 +449,18 @@ $$('[data-wl]').forEach(b=>b.onclick=()=>{
   $('#x-label').textContent = ind?'BSE code (optional)':'Exchange';
   $('#th-x').textContent = ind?'BSE code':'Exchange';
   $('#addform').symbol.placeholder = ind?'DEEPAKNTR':'CNH';
-  $('#addform').extra.placeholder = ind?'506401':'NYSE';
+  $('#addform').extra.hidden = !ind; $('#addform').exchange.hidden = ind;
+  $('#addform').extra.placeholder = '506401';
   $('#addform').name.placeholder = ind?'Deepak Nitrite Ltd':'CNH Industrial NV';
   $('#wl-hint').textContent = ind ? "Use the exact NSE symbol — it's what the bot uses to fetch filings and prices."
-    : 'Use the Yahoo Finance ticker (e.g. CNH, MT, 7731 for Tokyo). Exchange is shown on the heatmap only.';
+    : 'Type the ticker as listed on the exchange you pick (e.g. DNL on ASX, KTN on TSX, 7731 on TSE). The bot finds the right Yahoo price from the exchange.';
   loadWl();
 });
 $('#wl-filter').oninput = renderWl;
 $('#addform').onsubmit = async e => {
   e.preventDefault(); const f=e.target, btn=f.querySelector('button'); btn.disabled=true;
   const body = {region:wlRegion, name:f.name.value.trim(), symbol:f.symbol.value.trim().toUpperCase()};
-  body[wlRegion==='india'?'bse_code':'exchange'] = f.extra.value.trim();
+  if (wlRegion==='india') body.bse_code = f.extra.value.trim(); else body.exchange = f.exchange.value;
   const res = await api('/api/watchlist/add', body);
   btn.disabled=false; toast(res.msg,!res.ok);
   if(res.ok){ f.reset(); loadWl(); }

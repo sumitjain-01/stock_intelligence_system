@@ -14,40 +14,13 @@ No auth / API key required.
 
 import time
 import requests
+from app.fetchers.yahoo_symbols import yahoo_candidates
 
 YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
 YH_HEADERS  = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 }
-
-# Watchlist symbols whose bare ticker won't resolve on Yahoo (foreign primary
-# listings). US-listed names + ADRs work as-is and are intentionally omitted.
-# Map to the correct Yahoo ticker; map to None to skip (e.g. indices).
-YAHOO_OVERRIDE = {
-    "BP.":   "BP",       # watchlist stores "BP." → NYSE ADR is "BP"
-    "386":   "0386.HK",  # Sinopec (Hong Kong)
-    "5406":  "5406.T",   # Kobe Steel (Tokyo)
-    "7731":  "7731.T",   # Nikon (Tokyo)
-    "ERA":   "ERA.PA",   # Eramet (Paris)
-    "ENI":   "E",        # Eni → NYSE ADR "E"
-    "WHC":   "WHC.AX",   # Whitehaven Coal (ASX)
-    "PDN":   "PDN.AX",   # Paladin Energy (ASX)
-    "TOU":   "TOU.TO",   # Tourmaline Oil (Toronto)
-    "TKMS":  "TKMS.DE",  # ThyssenKrupp Marine Systems (Frankfurt)
-    "KTN":   "KTN.V",    # Kootenay Silver (TSX-V)
-    "SGN":   "SGN.V",    # Scorpio Gold (TSX-V)
-    "REX":   "REX.V",    # Orex Minerals (TSX-V)
-    "HSCEI": None,       # index — skip
-}
-
-
-def _yahoo_symbol(sym: str):
-    """Resolve a watchlist symbol to its Yahoo ticker (or None to skip)."""
-    if sym in YAHOO_OVERRIDE:
-        return YAHOO_OVERRIDE[sym]
-    return sym
-
 
 def fetch_indian_movers(watchlist: list, threshold_pct: float = 3.0) -> dict:
     """
@@ -122,34 +95,34 @@ def fetch_global_movers(watchlist: list, threshold_pct: float = 3.0) -> dict:
         if not sym:
             continue
 
-        ysym = _yahoo_symbol(sym)
-        if not ysym:
+        candidates = yahoo_candidates(sym, str(stock.get("exchange", "") or ""))
+        if not candidates:
             continue
 
-        try:
-            r = session.get(YAHOO_CHART.format(ysym), timeout=10)
-            if r.status_code != 200:
+        for ysym in candidates:
+            try:
+                r = session.get(YAHOO_CHART.format(ysym), timeout=10)
+                if r.status_code != 200:
+                    continue
+
+                meta  = r.json()["chart"]["result"][0]["meta"]
+                price = meta.get("regularMarketPrice")
+                prev  = meta.get("previousClose") or meta.get("chartPreviousClose")
+                if not price or not prev:
+                    continue
+
+                change = (price - prev) / prev * 100.0
+                if abs(change) >= threshold_pct:
+                    movers[name] = {
+                        "name":       name,
+                        "symbol":     sym,
+                        "price":      f"{price:.2f}",
+                        "change":     change,
+                        "change_pct": f"+{change:.2f}" if change >= 0 else f"{change:.2f}",
+                    }
+                time.sleep(0.1)   # be gentle with Yahoo
+                break             # resolved: don't try the next suffix
+            except Exception:
                 continue
-
-            meta  = r.json()["chart"]["result"][0]["meta"]
-            price = meta.get("regularMarketPrice")
-            prev  = meta.get("previousClose") or meta.get("chartPreviousClose")
-            if not price or not prev:
-                continue
-
-            change = (price - prev) / prev * 100.0
-            if abs(change) >= threshold_pct:
-                movers[name] = {
-                    "name":       name,
-                    "symbol":     sym,
-                    "price":      f"{price:.2f}",
-                    "change":     change,
-                    "change_pct": f"+{change:.2f}" if change >= 0 else f"{change:.2f}",
-                }
-
-            time.sleep(0.1)   # be gentle with Yahoo
-
-        except Exception:
-            continue
 
     return movers

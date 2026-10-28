@@ -141,9 +141,12 @@ def load_global_watchlist() -> list:
 
 
 def add_global_stock(name: str, symbol: str, exchange: str = "") -> tuple:
+    from app.fetchers.yahoo_symbols import ALLOWED_EXCHANGES
     name, sym, exch = _s(name), _s(symbol).upper(), _s(exchange).upper()
     if not name or not sym:
         return False, "Need a company name and a ticker symbol."
+    if exch not in ALLOWED_EXCHANGES:
+        return False, "Pick the exchange the ticker trades on: " + ", ".join(ALLOWED_EXCHANGES) + "."
     with _lock:
         ov = _load_overrides()
         ov["global_removed"] = [s for s in ov["global_removed"] if _s(s).upper() != sym]
