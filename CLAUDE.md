@@ -26,7 +26,7 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 
 ## Watchlists (as of 2026-10-28: 68 Indian, 48 global)
 - Source of truth = `indian_watchlist.csv` / `global_watchlist.csv` **plus** `data/watchlist_overrides.json` (dashboard edits; gitignored, survives deploys). **Always read watchlists through `app/store/watchlist.py` (`load_indian_watchlist`, `load_global_watchlist`) — never `pd.read_csv` the CSVs.**
-- Indian stocks are keyed by NSE `symbol`; global by ticker. Sumit edits by telling Claude "add/remove X" → edit the CSV → commit/push → deploy.
+- Indian stocks are keyed by NSE `symbol`; global by ticker **plus a required `exchange`** (NYSE, NASDAQ, TSX, ASX, LSE, XETR, HKEX, TSE, EURONEXT, BME). The exchange decides the Yahoo symbol via `app/fetchers/yahoo_symbols.py` (a bare foreign ticker can silently price a different company) — keep heatmap and movers on that helper. Sumit edits by telling Claude "add/remove X" → edit the CSV → commit/push → deploy.
 
 ## Operating rules (hard-won)
 - Deploy: `./deploy-to-server.sh`, or `git push` then `ssh … "cd stock_intelligence_system && git pull && sudo systemctl restart stockbot"`. Restart with systemctl only, **never pkill**.
