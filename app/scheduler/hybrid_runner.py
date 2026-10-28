@@ -980,6 +980,22 @@ async def run_pipeline():
 #  SCHEDULER
 # ─────────────────────────────────────────────
 
+_pipeline_lock = __import__("threading").Lock()
+
+
+def _run_pipeline_once():
+    """One pipeline at a time. The startup run happens in a background thread
+    so the scheduler is live from the first second; a cron tick that lands while
+    it is still running is skipped rather than overlapping (1 GB box)."""
+    if not _pipeline_lock.acquire(blocking=False):
+        print("⏭️  Previous pipeline still running — skipping this tick")
+        return
+    try:
+        asyncio.run(run_pipeline())
+    finally:
+        _pipeline_lock.release()
+
+
 def start_scheduler():
 
     scheduler = BlockingScheduler(timezone="Asia/Kolkata")
@@ -990,7 +1006,7 @@ def start_scheduler():
     # — see app/ai/pdf_parser.py) and the dead Nitter path was removed, which
     # returned up to 3.7 min per cycle. Cycles now fit 15 min comfortably.
     scheduler.add_job(
-        lambda: asyncio.run(run_pipeline()),
+        _run_pipeline_once,
         "cron",
         day_of_week="mon-fri",
         minute="0,15,30,45",
@@ -1044,7 +1060,7 @@ def start_scheduler():
 
     # Weekends (Sat–Sun): every 60 minutes — markets closed, low activity
     scheduler.add_job(
-        lambda: asyncio.run(run_pipeline()),
+        _run_pipeline_once,
         "cron",
         day_of_week="sat,sun",
         minute="0",
@@ -1060,8 +1076,10 @@ def start_scheduler():
     print("   📊 1st & 15th 10:00 AM: alert stats summary")
     print("   😴 Midnight–6:30 AM: night sleep (pipeline skipped)")
     print("   📅 Weekends (Sat–Sun): every 60 minutes")
-    print("▶️  Running first pipeline now...\n")
-
-    asyncio.run(run_pipeline())
+    # Startup scan runs in the background. It used to run BEFORE scheduler.start(),
+    # so a restart just before a scheduled job (e.g. 3:59 PM, heatmap at 4:00)
+    # let the job's slot pass unseen and it was skipped until the next day.
+    print("▶️  Running first pipeline now (background)...\n")
+    __import__("threading").Thread(target=_run_pipeline_once, name="first-pipeline", daemon=True).start()
 
     scheduler.start()
