@@ -17,7 +17,7 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 - Secrets: `.env` exists ONLY on the server (gitignored). Never print, paste or commit keys. Change `.env` over SSH.
 - Docs: `product_audit/` (10-file architecture/feature/risk audit), `HANDOFF_CONTEXT.md` (local only, not in git), Claude memory notes in `~/.claude/projects/-Users-sumitjain-Downloads-stock-intelligence-system/memory/` (start at `MEMORY.md`).
 - Web dashboard "Sambhavna Desk": API/data server `webapp/server.py` (stdlib only) + page `webapp/public/index.html`. Run locally with launch config `stock-dashboard` → http://localhost:1409 (preview: uses a copied snapshot of server data; edits there do NOT reach the bot). Tabs: Overview, Watchlist, News, Heatmaps, Dividends, Costs.
-  - **Planned hosting (Sumit's choice, Oct 28):** page on Vercel (`webapp/deploy_vercel.sh https://<api-host>:8443`), API stays on the Oracle server as `stockdash.service` (`webapp/deploy/install_on_server.sh <vercel-url>`) behind nginx HTTPS on 8443 (`webapp/deploy/nginx-stockdash.conf`). Login = one shared password in `~/.stockdash.env` on the server; 5 wrong tries lock an IP for 10 min. Needs: a hostname + Let's Encrypt cert (port 80 open in Oracle's firewall), and a one-time `npx vercel login`. Page is live at https://sambhavna-desk.vercel.app (2026-10-28) but the server API (certificate + nginx + service) is not set up yet — see memory note newsbot_webapp.
+  - **Live (2026-10-28):** page on Vercel at https://sambhavna-desk.vercel.app (publish with `./webapp/deploy_vercel.sh https://140-238-245-114.sslip.io:8443`); API on the Oracle server as `stockdash.service` behind nginx HTTPS on 8443 (Let's Encrypt cert via sudo certbot, auto-renews). One shared password lives only in `~/.stockdash.env` on the server (copy it with ssh + `pbcopy`; never paste it in chat); 5 wrong tries lock an IP for 10 min. Edits made there restart the bot. Details: memory note newsbot_webapp.
 
 ## Schedules (IST)
 - In-bot (APScheduler, `start_scheduler()`): scan every 15 min Mon–Fri (weekends hourly). India runs every 15 min 9:00–16:00, **hourly 16:00–midnight**, every 30 min 6:30–9:00; global every 30 min. Night sleep midnight–6:30 AM (systemd timers stop/start the service). NSE filings are fetched on every India cycle (window = yesterday + today). India heatmap Mon–Fri 4:00 PM; global heatmap Mon–Sat 6:40 AM; weekly summary Sat 5 PM; alert stats 1st and 15th 10 AM.
@@ -39,7 +39,7 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 - Show the user real output; verify on the server after every deploy (service active, counts, log lines). Logs: `logs/output.log` (line-buffered), `logs/briefings.log`, `logs/watchdog.log`.
 
 ## Known gaps / next steps
-1. Finish the dashboard deployment (Vercel page + server API, see Where things are); then retire the old :8443 static dashboard (`botdash`).
+1. Retire the old :8443 static dashboard (`botdash`) once the office uses the new one; consider per-user logins and an IP allow-list.
 2. `app/telegram/command_handler.py` still writes the CSVs directly (lost on next deploy) — route it through `app/store/watchlist.py`.
 3. No automated tests. No backups of `data/*.json` (sent alerts, dedup, dividend log exist only on the server).
 4. The git remote URL on the Mac has a GitHub token typed into it — replace with a plain URL/SSH and revoke that token.
