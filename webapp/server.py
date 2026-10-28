@@ -8,7 +8,10 @@ Standard library only, so it runs on the 1 GB server without extra installs.
 Environment:
     DASHBOARD_PORT       default 1409
     DASHBOARD_HOST       default 127.0.0.1 (put nginx in front when going live)
-    DASHBOARD_PASSWORD   if set, HTTP basic auth is required (user: sumit)
+    DASHBOARD_PASSWORD   if set, every request needs it: "Authorization: Bearer <password>"
+                         (the page's login box) or HTTP Basic (any user name)
+    DASHBOARD_ALLOWED_ORIGIN  comma-separated page origins allowed to call this API from
+                         another site, e.g. https://desk.vercel.app (requires a password)
     RESTART_CMD          run after a watchlist edit, e.g. "sudo systemctl restart stockbot"
 """
 
@@ -21,6 +24,7 @@ import hmac
 import shlex
 import subprocess
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -35,13 +39,19 @@ IST = timezone(timedelta(hours=5, minutes=30))
 DATA = os.path.join(ROOT, "data")
 HEATMAPS = os.path.join(DATA, "heatmaps")
 ALERTS_FILE = os.path.join(DATA, "sent_alerts.json")
-INDEX_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "public")
+STATIC = {"/": "index.html", "/config.js": "config.js"}
 HEATMAP_NAME = re.compile(r"^(india|global)_\d{4}-\d{2}-\d{2}\.png$")
 
 PORT = int(os.getenv("DASHBOARD_PORT", "1409"))
 HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
 RESTART_CMD = os.getenv("RESTART_CMD", "")
+ALLOWED_ORIGINS = {o.strip().rstrip("/") for o in os.getenv("DASHBOARD_ALLOWED_ORIGIN", "").split(",") if o.strip()}
+
+LOCK_AFTER, LOCK_WINDOW = 5, 600      # 5 wrong passwords from one address -> locked for 10 minutes
+_fails = {}
+_fails_lock = threading.Lock()
 
 _jobs = {}            # region -> {"state": running|done|error, "msg": str}
 _jobs_lock = threading.Lock()
@@ -240,21 +250,68 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write(f"[dash] {self.address_string()} {fmt % args}\n")
 
     # ── helpers ──
+    def _client_ip(self) -> str:
+        peer = self.client_address[0]
+        if peer in ("127.0.0.1", "::1"):          # behind our own nginx: trust its header
+            fwd = self.headers.get("X-Forwarded-For", "")
+            if fwd:
+                return fwd.split(",")[0].strip()
+        return peer
+
+    def _locked(self, ip: str) -> bool:
+        now = time.time()
+        with _fails_lock:
+            recent = [t for t in _fails.get(ip, []) if now - t < LOCK_WINDOW]
+            _fails[ip] = recent
+            return len(recent) >= LOCK_AFTER
+
+    def _cors(self) -> dict:
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin and origin in ALLOWED_ORIGINS:
+            return {"Access-Control-Allow-Origin": origin, "Vary": "Origin",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+                    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                    "Access-Control-Max-Age": "600"}
+        return {}
+
     def _authed(self) -> bool:
         if not PASSWORD:
             return True
+        ip = self._client_ip()
+        if self._locked(ip):
+            self._json({"error": "Too many wrong passwords. Try again in 10 minutes."}, 429)
+            return False
         h = self.headers.get("Authorization", "")
-        if h.startswith("Basic "):
+        supplied = None
+        if h.startswith("Bearer "):
+            supplied = h[7:]
+        elif h.startswith("Basic "):
             try:
-                user, _, pw = base64.b64decode(h[6:]).decode().partition(":")
-                if hmac.compare_digest(pw, PASSWORD):
-                    return True
+                supplied = base64.b64decode(h[6:]).decode().partition(":")[2]
             except Exception:
-                pass
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Stock Dashboard"')
-        self.end_headers()
+                supplied = ""
+        if supplied is not None:
+            if hmac.compare_digest(supplied.encode(), PASSWORD.encode()):
+                with _fails_lock:
+                    _fails.pop(ip, None)
+                return True
+            with _fails_lock:
+                _fails.setdefault(ip, []).append(time.time())
+        if self.headers.get("Origin"):
+            self._json({"error": "unauthorized"}, 401)      # app call: no browser pop-up
+        else:
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="Stock Dashboard"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         return False
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        for k, v in self._cors().items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _send(self, code: int, body: bytes, ctype: str, extra: dict = None):
         self.send_response(code)
@@ -262,6 +319,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in self._cors().items():
+            self.send_header(k, v)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -286,11 +345,12 @@ class Handler(BaseHTTPRequestHandler):
         qs = {k: v[0] for k, v in parse_qs(url.query).items()}
         p = url.path
 
-        if p == "/":
-            with open(INDEX_HTML, "rb") as f:
-                return self._send(200, f.read(), "text/html; charset=utf-8",
+        if p in STATIC:
+            with open(os.path.join(PUBLIC, STATIC[p]), "rb") as f:
+                ctype = "text/html; charset=utf-8" if p == "/" else "application/javascript; charset=utf-8"
+                return self._send(200, f.read(), ctype,
                                   {"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                   "script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'"})
+                                   "script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'"})
         if p == "/api/summary":
             return self._json(_summary())
         if p == "/api/watchlist":
@@ -376,5 +436,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if HOST not in ("127.0.0.1", "localhost") and not PASSWORD:
         sys.exit("Refusing to listen publicly without DASHBOARD_PASSWORD set.")
+    if ALLOWED_ORIGINS and not PASSWORD:
+        sys.exit("Refusing to allow other sites without DASHBOARD_PASSWORD set.")
+    if ALLOWED_ORIGINS and len(PASSWORD) < 16:
+        sys.exit("DASHBOARD_PASSWORD must be at least 16 characters when the API is reachable from other sites.")
     print(f"Dashboard on http://{HOST}:{PORT}  (auth {'on' if PASSWORD else 'off'})", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

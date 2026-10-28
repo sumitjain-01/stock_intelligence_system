@@ -1,0 +1,15 @@
+[Unit]
+Description=Sambhavna Desk web dashboard (API for the Vercel page)
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/stock_intelligence_system
+EnvironmentFile=/home/ubuntu/.stockdash.env
+ExecStart=/usr/bin/python3 webapp/server.py
+Restart=on-failure
+RestartSec=5
+MemoryMax=250M
+
+[Install]
+WantedBy=multi-user.target

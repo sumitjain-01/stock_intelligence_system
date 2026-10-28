@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sambhavna Desk</title>
+<meta name="robots" content="noindex, nofollow">
+<script src="config.js"></script>
 <style>
 :root{
   --bg:#F4F5F1; --s1:#FFFFFF; --s2:#ECEEE8; --line:#DADDD4;
@@ -112,6 +114,8 @@ td:last-child{text-align:right}
 #toast.bad{background:var(--dn);color:#fff}
 dialog{border:0;padding:0;background:transparent;max-width:96vw}
 dialog::backdrop{background:rgba(0,0,0,.75)}
+dialog.card{background:var(--s1);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:24px;width:min(360px,92vw)}
+dialog.card::backdrop{background:rgba(0,0,0,.55)}
 dialog img{max-width:96vw;max-height:90vh;display:block;border-radius:8px}
 .stats.five{grid-template-columns:repeat(5,1fr)}
 .stat.hero{background:var(--ac-soft);border-color:transparent}
@@ -294,15 +298,56 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
 </main>
 
 <dialog id="zoom"><img alt=""></dialog>
+<dialog id="login" class="card">
+  <form method="dialog" id="login-form" autocomplete="off">
+    <h1 style="font-size:20px;margin:0 0 4px">Sign in</h1>
+    <p class="sub" style="margin:0 0 14px">Enter the office dashboard password.</p>
+    <input type="password" id="login-pw" placeholder="Password" required style="width:100%" autocomplete="current-password">
+    <p id="login-err" class="hint" style="color:var(--dn);min-height:1.4em;margin:8px 0"></p>
+    <button class="btn primary" type="submit" style="width:100%;justify-content:center">Sign in</button>
+  </form>
+</dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); kids.flat().forEach(k => k != null && n.append(k)); return n; };
+const API = (window.DASH_API || '').replace(/\/+$/, '');
+let TOKEN = ''; try { TOKEN = sessionStorage.getItem('dash_token') || ''; } catch(e) {}
+const authHeaders = () => TOKEN ? {Authorization:'Bearer '+TOKEN} : {};
+let loginShown = false;
+function needLogin(msg){
+  const d = $('#login'); $('#login-err').textContent = msg || '';
+  if (!d.open) d.showModal();
+  loginShown = true;
+}
 const api = async (path, body) => {
-  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  let r;
+  try {
+    r = await fetch(API+path, body ? {method:'POST', headers:{'Content-Type':'application/json', ...authHeaders()}, body:JSON.stringify(body)} : {headers:authHeaders()});
+  } catch(e) { toast('Cannot reach the dashboard server. Check your connection.', true); throw e; }
+  if (r.status === 401) { TOKEN=''; try{sessionStorage.removeItem('dash_token')}catch(e){}; needLogin(); throw new Error('login required'); }
+  if (r.status === 429) { const j = await r.json().catch(()=>({})); needLogin(j.error || 'Too many attempts. Wait 10 minutes.'); throw new Error('locked'); }
   return r.json();
 };
+const blobUrl = async path => {
+  const r = await fetch(API+path, {headers:authHeaders()});
+  if (!r.ok) throw new Error('HTTP '+r.status);
+  return URL.createObjectURL(await r.blob());
+};
+$('#login-form').onsubmit = async e => {
+  e.preventDefault();
+  const pw = $('#login-pw').value; TOKEN = pw;
+  const r = await fetch(API+'/api/summary', {headers:authHeaders()}).catch(()=>null);
+  if (r && r.ok) {
+    try { sessionStorage.setItem('dash_token', pw); } catch(e) {}
+    $('#login-pw').value=''; $('#login').close(); loginShown=false; show(currentTab);
+  } else {
+    TOKEN=''; $('#login-pw').select();
+    $('#login-err').textContent = !r ? 'Cannot reach the server.' : r.status===429 ? 'Too many attempts. Wait 10 minutes.' : 'Wrong password.';
+  }
+};
+$('#login').addEventListener('cancel', e => e.preventDefault());
 let toastT;
 function toast(msg, bad){ const t=$('#toast'); t.textContent=msg; t.className='show'+(bad?' bad':''); clearTimeout(toastT); toastT=setTimeout(()=>t.className='',4500); }
 const fmtDay = d => new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'});
@@ -321,8 +366,10 @@ $('#theme').onclick = () => {
 
 /* tabs */
 const loaders = {};
+let currentTab = 'overview';
 function show(tab){
   if(!loaders[tab]) tab='overview';
+  currentTab = tab;
   $$('nav button').forEach(b=>b.setAttribute('aria-current', b.dataset.tab===tab));
   $$('main section').forEach(s=>s.hidden = s.id!==tab);
   history.replaceState(null,'','#'+tab);
@@ -331,14 +378,20 @@ function show(tab){
 $$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
 
 /* overview */
+const heatObserver = new IntersectionObserver(entries => entries.forEach(en => {
+  if (en.isIntersecting) { heatObserver.unobserve(en.target); en.target._load && en.target._load(); }
+}), {rootMargin:'300px'});
 function heatCard(h){
-  const src = '/heatmaps/'+encodeURIComponent(h.file);
-  const img = el('img',{src, alt:`${h.region} heatmap ${h.date}`, loading:'lazy'});
-  img.onclick = () => { $('#zoom img').src = src; $('#zoom').showModal(); };
+  const path = '/heatmaps/'+encodeURIComponent(h.file);
+  const img = el('img',{alt:`${h.region} heatmap ${h.date}`});
+  const dl = el('a',{className:'btn',textContent:'Download',href:'#',download:h.file});
+  let url = '';
+  img._load = () => blobUrl(path).then(u => { url=u; img.src=u; dl.href=u; }).catch(()=>{ img.alt='Could not load image'; });
+  img.onclick = () => { if(url){ $('#zoom img').src = url; $('#zoom').showModal(); } };
+  heatObserver.observe(img);
   return el('div',{className:'thumb'}, img,
     el('div',{className:'meta'},
-      el('span',{}, el('b',{textContent:h.region==='india'?'India':'Global'}), ` · ${fmtDay(h.date)}`),
-      el('a',{className:'btn',href:src+'?download=1',textContent:'Download'})));
+      el('span',{}, el('b',{textContent:h.region==='india'?'India':'Global'}), ` · ${fmtDay(h.date)}`), dl));
 }
 loaders.overview = async () => {
   const s = await api('/api/summary');
