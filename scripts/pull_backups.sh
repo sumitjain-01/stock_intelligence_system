@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copy the server's nightly data backups to this Mac, so they survive a server loss.
-# Run daily by launchd (~/Library/LaunchAgents/com.sumitjain.stockbot-backup-pull.plist);
-# runs at the next wake if the Mac was asleep. Safe to run by hand any time.
+# Run by hand when wanted (Sumit chose no daily Mac job, 2026-10-30). A launchd job can't
+# run it from here: macOS privacy blocks background jobs from ~/Downloads and ~/Documents.
 set -uo pipefail
 KEY="$HOME/Documents/SUMIT/ssh-key-2026-05-27.key"
 DEST="$HOME/stockbot_backups"

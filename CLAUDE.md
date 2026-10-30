@@ -42,6 +42,6 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 ## Known gaps / next steps
 1. Retire the old :8443 static dashboard (`botdash`) once the office uses the new one; consider per-user logins and an IP allow-list.
 2. `app/telegram/command_handler.py` still writes the CSVs directly (lost on next deploy) — route it through `app/store/watchlist.py`.
-3. No automated tests. Data backups: `backup_data.py` nightly 00:05 IST (`stockbot-backup.timer`) → `~/backups/stockbot/` on the server (14 kept); `scripts/pull_backups.sh` copies them to `~/stockbot_backups` on the Mac (daily via launchd once Sumit installs `scripts/com.sumitjain.stockbot-backup-pull.plist`). Restore = unzip over `data/` with the bot stopped.
+3. No automated tests. Data backups: `backup_data.py` nightly 00:05 IST (`stockbot-backup.timer`) → `~/backups/stockbot/` on the server (14 kept); `scripts/pull_backups.sh` copies them to `~/stockbot_backups` on the Mac when run by hand (no daily Mac job — Sumit skipped it). Restore = unzip over `data/` with the bot stopped.
 4. The git remote URL on the Mac has a GitHub token typed into it — replace with a plain URL/SSH and revoke that token.
 5. Cost per extra feature scales with AI calls; watch alerts/day more than rupees.
