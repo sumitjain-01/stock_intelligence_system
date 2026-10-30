@@ -21,7 +21,7 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 
 ## Schedules (IST)
 - In-bot (APScheduler, `start_scheduler()`): scan every 15 min Mon–Fri (weekends hourly). India runs every 15 min 9:00–16:00, **hourly 16:00–midnight**, every 30 min 6:30–9:00; global every 30 min. Night sleep midnight–6:30 AM (systemd timers stop/start the service). NSE filings are fetched on every India cycle (window = yesterday + today). India heatmap Mon–Fri 4:00 PM; global heatmap Mon–Sat 6:40 AM; weekly summary Sat 5 PM; alert stats 1st and 15th 10 AM.
-- Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-watchdog` every 15 min, `botdash` (old static dashboard on :8443).
+- Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-watchdog` every 15 min, `stockbot-backup` 00:05 IST, `botdash` (old static dashboard on :8443).
 - Watchdog restarts a stalled bot and sends Telegram warnings: bot stalled, briefing missed, NSE refusing requests (3 failures in a row).
 
 ## Watchlists (live as of 2026-10-30: 67 Indian, 48 global)
@@ -42,6 +42,6 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 ## Known gaps / next steps
 1. Retire the old :8443 static dashboard (`botdash`) once the office uses the new one; consider per-user logins and an IP allow-list.
 2. `app/telegram/command_handler.py` still writes the CSVs directly (lost on next deploy) — route it through `app/store/watchlist.py`.
-3. No automated tests. No backups of `data/*.json` (sent alerts, dedup, dividend log exist only on the server).
+3. No automated tests. Data backups: `backup_data.py` nightly 00:05 IST (`stockbot-backup.timer`) → `~/backups/stockbot/` on the server (14 kept); `scripts/pull_backups.sh` copies them to `~/stockbot_backups` on the Mac (daily via launchd once Sumit installs `scripts/com.sumitjain.stockbot-backup-pull.plist`). Restore = unzip over `data/` with the bot stopped.
 4. The git remote URL on the Mac has a GitHub token typed into it — replace with a plain URL/SSH and revoke that token.
 5. Cost per extra feature scales with AI calls; watch alerts/day more than rupees.

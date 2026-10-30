@@ -263,7 +263,7 @@ def _health() -> dict:
             checks.append({"label": "Data backup", "status": "warn", "detail": f"Last backup {when} — more than a day old"})
         else:
             checks.append({"label": "Data backup", "status": "ok",
-                           "detail": f"Last backup {when} · {bk.get('size_mb')} MB · {bk.get('kept')} nights kept on server"})
+                           "detail": f"Last backup {when} · {bk.get('size_mb')} MB · {bk.get('kept')} night{'' if bk.get('kept') == 1 else 's'} kept on server"})
 
     # 7. Server room to breathe
     try:
