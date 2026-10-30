@@ -544,6 +544,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'"})
         if p == "/api/summary":
             return self._json(_summary())
+        if p == "/api/results":
+            try:
+                from app.fetchers.results_calendar import fetch_results_calendar, build_tracker
+                return self._json(build_tracker(wl.load_indian_watchlist(), _load_alerts(),
+                                                fetch_results_calendar(force=qs.get("refresh") == "1")))
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if p == "/api/health":
             try:
                 return self._json(_health())

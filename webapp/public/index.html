@@ -148,6 +148,12 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
 .sdot.ok{background:var(--up)}.sdot.warn{background:var(--ac)}.sdot.bad{background:var(--dn)}
 .sdot.pending{background:transparent;border:2px solid var(--faint)}
 .hfoot{font-size:12px;color:var(--faint);margin:10px 0 0}
+.rstat{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:600;font-size:13px}
+.rstat .sdot{margin:0}
+.rdet{color:var(--mute);font-size:12px;max-width:28ch}
+td.ralert{text-align:left;font-size:13px;color:var(--mute);max-width:46ch}
+td.ralert b{font:600 12px var(--mono);color:var(--ink)}
+@media (max-width:820px){#r-table th:nth-child(2),#r-table td:nth-child(2),#r-table th:nth-child(5),#r-table td:nth-child(5){display:none}}
 @media (max-width:820px){
   .stats,.stats.five{grid-template-columns:1fr 1fr}
   .stat.hero{grid-column:1/-1}
@@ -170,6 +176,7 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
       <button data-tab="overview" aria-current="true">Overview</button>
       <button data-tab="watchlist">Watchlist</button>
       <button data-tab="news">News</button>
+      <button data-tab="results">Results</button>
       <button data-tab="heatmaps">Heatmaps</button>
       <button data-tab="dividends">Dividends</button>
       <button data-tab="costs">Costs</button>
@@ -258,6 +265,33 @@ td.r,th.r{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-
     </div>
     <p class="hint" id="n-count"></p>
     <div class="feed" id="feed"></div>
+  </section>
+
+  <section id="results" hidden>
+    <h1>Results tracker</h1>
+    <p class="sub">Each Indian company's results date from NSE's calendar, and whether the bot sent the results alert.</p>
+    <div id="r-stale" class="note" hidden></div>
+    <div class="stats">
+      <div class="stat"><b id="r-missed">–</b><small>Need a look (missed or news only)</small></div>
+      <div class="stat"><b id="r-today">–</b><small>Board meeting today</small></div>
+      <div class="stat"><b id="r-up">–</b><small>Coming up (next 45 days)</small></div>
+      <div class="stat"><b id="r-done">–</b><small>Reported, alert sent</small></div>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Show">
+        <button data-rf="" aria-pressed="true">All</button>
+        <button data-rf="attention" aria-pressed="false">Need a look</button>
+        <button data-rf="upcoming" aria-pressed="false">Coming up</button>
+        <button data-rf="done" aria-pressed="false">Reported</button>
+      </div>
+      <input type="search" id="r-q" placeholder="Search company or symbol" style="flex:1;min-width:180px">
+    </div>
+    <div class="tablewrap"><table id="r-table">
+      <thead><tr><th>Company</th><th>Symbol</th><th>Board meeting</th><th>Status</th><th>Alert</th></tr></thead>
+      <tbody id="r-body"></tbody>
+    </table></div>
+    <p class="hint" id="r-nodate" style="margin-top:12px"></p>
+    <p class="hint" id="r-foot"></p>
   </section>
 
   <section id="heatmaps" hidden>
@@ -536,6 +570,40 @@ $$('[data-nr]').forEach(b=>b.onclick=()=>{ nRegion=b.dataset.nr; $$('[data-nr]')
 $('#n-days').onchange = loadNews;
 $('#n-q').oninput = ()=>{ clearTimeout(nTimer); nTimer=setTimeout(loadNews,250); };
 loaders.news = loadNews;
+
+/* results */
+const R_STATUS = {missed:['bad','⚠️ Missed'], news:['warn','News only'], today:['pending','Today'],
+  upcoming:['pending','Coming up'], done:['ok','✅ Alert sent']};
+let rRows=[], rFilter='';
+function renderResults(){
+  const q=$('#r-q').value.trim().toLowerCase();
+  const want = r => !rFilter || (rFilter==='attention' ? ['missed','news','today'].includes(r.status) : r.status===rFilter);
+  const rows=rRows.filter(r=>want(r) && (!q || (r.company+' '+r.symbol).toLowerCase().includes(q)));
+  $('#r-body').replaceChildren(...(rows.length ? rows.map(r=>{
+    const [cls,label]=R_STATUS[r.status], a=r.alert, link=a&&safeUrl(a.link);
+    const stockLink = el('a',{href:'#news',textContent:r.company});
+    stockLink.onclick = e => { e.preventDefault(); $('#n-q').value=r.company; $('#n-days').value='35'; show('news'); };
+    return el('tr',{},
+      el('td',{}, stockLink), el('td',{className:'sym',textContent:r.symbol}),
+      el('td',{className:'num',textContent:fmtDay(r.date)+(r.dividend?' · dividend':'')}),
+      el('td',{}, el('span',{className:'rstat'}, el('i',{className:'sdot '+cls}), label), el('div',{className:'rdet',textContent:['done','upcoming'].includes(r.status)?'':r.detail})),
+      el('td',{className:'ralert'}, a ? [el('b',{textContent:a.when+' '}), link ? el('a',{href:link,target:'_blank',rel:'noopener noreferrer',textContent:a.title}) : a.title] : '—'));
+  }) : [el('tr',{},el('td',{colSpan:5,textContent:'Nothing to show here.',style:'text-align:center;color:var(--mute);padding:24px'}))]));
+}
+async function loadResults(force){
+  const d=await api('/api/results'+(force?'?refresh=1':''));
+  if(d.error && !d.rows){ $('#r-stale').hidden=false; $('#r-stale').textContent='Could not load the results calendar: '+d.error; return; }
+  rRows=d.rows; const c=d.counts;
+  $('#r-missed').textContent=c.missed+c.news; $('#r-today').textContent=c.today;
+  $('#r-up').textContent=c.upcoming; $('#r-done').textContent=c.done;
+  $('#r-stale').hidden=d.live; $('#r-stale').textContent=d.live?'':`Showing the calendar saved ${d.fetched_at||'earlier'} — NSE didn't answer just now (${d.error}).`;
+  $('#r-nodate').textContent = d.no_date.length ? `No results date on NSE yet (${d.no_date.length}): ${d.no_date.join(', ')}. They appear here once the company announces its board meeting.` : '';
+  $('#r-foot').textContent = `"Missed" means no results-filing alert within 3 days of the meeting. Calendar from NSE${d.fetched_at?', updated '+d.fetched_at:''}; checked again every 6 hours.`;
+  renderResults();
+}
+$$('[data-rf]').forEach(b=>b.onclick=()=>{ rFilter=b.dataset.rf; $$('[data-rf]').forEach(x=>x.setAttribute('aria-pressed',x===b)); renderResults(); });
+$('#r-q').oninput=renderResults;
+loaders.results=()=>loadResults();
 
 /* heatmaps */
 let poll;
