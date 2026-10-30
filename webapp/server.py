@@ -122,6 +122,197 @@ def _summary() -> dict:
     }
 
 
+SLEEP_END = (6, 30)          # bot is stopped midnight–6:30 AM IST by systemd timers
+
+# Scheduled deliveries: key, label, time IST, weekdays (Mon=0), grace minutes before "missed".
+# Briefs/dividend are recorded in data/briefing_last_run.json; heatmaps by their archived PNG.
+SCHEDULE = [
+    ("heat:global", "Global heatmap",      (6, 40),  range(0, 6), 30),
+    ("brief:global", "Global morning brief", (7, 30), range(0, 5), 60),
+    ("heat:india",  "India heatmap",       (16, 0),  range(0, 5), 30),
+    ("brief:india", "India closing brief", (18, 0),  range(0, 5), 60),
+    ("brief:dividend", "Dividend check (messages only if something new)", (19, 0), range(0, 6), 60),
+]
+
+
+def _read(name, default):
+    try:
+        with open(os.path.join(DATA, name)) as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _clock(dt) -> str:
+    return dt.strftime("%-I:%M %p")
+
+
+def _ago(mins: float) -> str:
+    if mins < 1:
+        return "just now"
+    if mins < 90:
+        return f"{mins:.0f} min ago"
+    return f"{mins / 60:.1f} hours ago"
+
+
+def _service() -> dict:
+    """stockbot's systemd state; empty dict where systemctl isn't available (local preview)."""
+    try:
+        r = subprocess.run(["systemctl", "show", "stockbot", "-p", "ActiveState", "-p", "ActiveEnterTimestamp",
+                            "-p", "MemoryCurrent", "-p", "MemoryMax"], capture_output=True, text=True, timeout=10)
+        return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    except Exception:
+        return {}
+
+
+def _scan_check(label: str, last_ts: float, every: int, now, sleeping: bool) -> dict:
+    if not last_ts:
+        return {"label": label, "status": "unknown", "detail": "No scan recorded yet."}
+    last = datetime.fromtimestamp(last_ts, IST)
+    mins = (now - last).total_seconds() / 60
+    if sleeping:
+        return {"label": label, "status": "off", "detail": f"Paused overnight · last scan {_clock(last)}"}
+    woke = now.replace(hour=SLEEP_END[0], minute=SLEEP_END[1], second=0, microsecond=0)
+    if last < woke and now < woke + timedelta(minutes=20):
+        return {"label": label, "status": "pending", "detail": "Starting up after the night sleep"}
+    detail = f"Last scan {_clock(last)} ({_ago(mins)}) · runs every {every} min right now"
+    status = "ok" if mins <= every + 20 else "warn" if mins <= 2 * every + 30 else "bad"
+    if status != "ok":
+        detail = f"No scan for {_ago(mins).replace(' ago', '')} — expected every {every} min"
+    return {"label": label, "status": status, "detail": detail}
+
+
+def _health() -> dict:
+    now = datetime.now(IST)
+    wd, hm = now.weekday(), (now.hour, now.minute)
+    sleeping = hm < SLEEP_END
+    checks = []
+
+    # 1. Is the bot process running?
+    svc = _service()
+    if not svc:
+        checks.append({"label": "Bot running", "status": "unknown", "detail": "Can't check from here (preview mode)."})
+    elif svc.get("ActiveState") == "active":
+        detail = "Running"
+        try:
+            since = datetime.strptime(svc["ActiveEnterTimestamp"].rsplit(" ", 1)[0], "%a %Y-%m-%d %H:%M:%S")
+            since = since.replace(tzinfo=timezone.utc).astimezone(IST)
+            detail += f" since {_clock(since)}" + ("" if since.date() == now.date() else since.strftime(", %-d %b"))
+        except Exception:
+            pass
+        status = "ok"
+        try:
+            used, cap = int(svc["MemoryCurrent"]) // 2**20, int(svc["MemoryMax"]) // 2**20
+            detail += f" · memory {used} MB of {cap} MB"
+            status = "warn" if used > cap * 0.8 else "ok"
+        except Exception:
+            pass
+        checks.append({"label": "Bot running", "status": status, "detail": detail})
+    elif sleeping:
+        checks.append({"label": "Bot running", "status": "off", "detail": "Sleeping as scheduled (midnight–6:30 AM)."})
+    else:
+        checks.append({"label": "Bot running", "status": "bad",
+                       "detail": "Stopped. The watchdog restarts it within 15 minutes and warns on Telegram."})
+
+    # 2–3. Are news scans happening on time?
+    runs = _read("region_last_run.json", {})
+    weekend = wd >= 5
+    india_every = 60 if weekend or hm >= (16, 0) else 15 if hm >= (9, 0) else 30
+    checks.append(_scan_check("Indian news scan", runs.get("india", 0), india_every, now, sleeping))
+    checks.append(_scan_check("Global news scan", runs.get("global", 0), 60 if weekend else 30, now, sleeping))
+
+    # 4. NSE filings (results, dividends, announcements)
+    nse = _read("nse_health.json", {})
+    fails = int(nse.get("consecutive_failures", 0) or 0)
+    last_ok = nse.get("last_ok", "")
+    try:
+        last_ok = _clock(datetime.fromisoformat(last_ok)) + ("" if last_ok[:10] == now.strftime("%Y-%m-%d")
+                                                             else datetime.fromisoformat(last_ok).strftime(", %-d %b"))
+    except Exception:
+        pass
+    if not nse:
+        checks.append({"label": "NSE filings", "status": "unknown", "detail": "No NSE fetch recorded yet."})
+    elif fails == 0:
+        checks.append({"label": "NSE filings", "status": "ok", "detail": f"Working · last success {last_ok}"})
+    else:
+        err = str(nse.get("last_error", ""))[:80]
+        checks.append({"label": "NSE filings", "status": "bad" if fails >= 3 else "warn",
+                       "detail": f"{fails} failed tries in a row ({err}) · last success {last_ok}. "
+                                 "Results and dividend filings may be delayed."})
+
+    # 5. Alerts sent today
+    todays = _load_alerts().get(now.strftime("%Y-%m-%d"), [])
+    if todays:
+        a = todays[-1]
+        checks.append({"label": "Alerts today", "status": "ok",
+                       "detail": f"{len(todays)} sent · latest at {_clock(datetime.strptime(a.get('ts', '00:00'), '%H:%M'))} ({a.get('stock', '')})"})
+    else:
+        checks.append({"label": "Alerts today", "status": "off", "detail": "None yet today."})
+
+    # 6. Server room to breathe
+    try:
+        import shutil
+        disk = shutil.disk_usage(ROOT)
+        detail, status = f"Disk {disk.used / disk.total:.0%} full", "warn" if disk.used / disk.total > 0.9 else "ok"
+        with open("/proc/meminfo") as f:
+            mem = {k: int(v.split()[0]) for k, v in (l.split(":", 1) for l in f)}
+        avail = mem["MemAvailable"] // 1024
+        detail = f"{avail} MB memory free · " + detail
+        if avail < 150:
+            status = "warn"
+        checks.append({"label": "Server", "status": status, "detail": detail})
+    except Exception:
+        pass
+
+    # Today's scheduled messages
+    briefs = _read("briefing_last_run.json", {})
+    today = now.strftime("%Y-%m-%d")
+    sched = []
+    for key, label, (h, m), days, grace in SCHEDULE:
+        due = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        item = {"label": label, "time": _clock(due)}
+        kind, name = key.split(":")
+        done_at, failed = None, ""
+        if kind == "brief":
+            rec = briefs.get(name, {})
+            if str(rec.get("at", ""))[:10] == today:
+                if rec.get("ok"):
+                    done_at = datetime.fromisoformat(rec["at"])
+                else:
+                    failed = rec.get("error", "") or "unknown error"
+        else:
+            p = os.path.join(HEATMAPS, f"{name}_{today}.png")
+            if os.path.exists(p):
+                t = datetime.fromtimestamp(os.path.getmtime(p), IST)
+                if t >= due - timedelta(minutes=5):      # earlier files are manual "Generate now" copies
+                    done_at = t
+        if wd not in days:
+            item.update(status="off", detail="Not scheduled today")
+        elif done_at:
+            item.update(status="ok", detail=f"Done at {_clock(done_at)}")
+        elif failed:
+            item.update(status="bad", detail=f"Failed: {str(failed)[:80]}")
+        elif now < due + timedelta(minutes=grace):
+            item.update(status="pending", detail="Due later today" if now < due else "Running now")
+        else:
+            item.update(status="bad", detail="Missed — not sent")
+        sched.append(item)
+
+    states = [c["status"] for c in checks] + [s["status"] for s in sched]
+    overall = "bad" if "bad" in states else "warn" if "warn" in states else "ok"
+    if sleeping and overall == "ok":
+        overall = "off"
+    problems = [c["label"] for c in checks + sched if c["status"] in ("bad", "warn")]
+
+    wd_state = _read("watchdog_state.json", {})
+    last_warn = ""
+    if wd_state.get("notified_at"):
+        last_warn = datetime.fromtimestamp(wd_state["notified_at"], IST).strftime("%-d %b, %-I:%M %p")
+
+    return {"overall": overall, "problems": problems, "checks": checks, "schedule": sched,
+            "watchdog_last_warning": last_warn, "checked_at": _clock(now)}
+
+
 FIXED_COSTS = os.path.join(DATA, "fixed_costs.json")
 _cost_cache = {"at": 0, "data": None}
 
@@ -353,6 +544,11 @@ class Handler(BaseHTTPRequestHandler):
                                    "script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'"})
         if p == "/api/summary":
             return self._json(_summary())
+        if p == "/api/health":
+            try:
+                return self._json(_health())
+            except Exception as e:
+                return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
         if p == "/api/watchlist":
             rows = wl.load_global_watchlist() if qs.get("region") == "global" else wl.load_indian_watchlist()
             return self._json([{"name": r.get("name", ""), "symbol": r.get("symbol", ""),
