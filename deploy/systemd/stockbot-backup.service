@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly backup of stock bot data/ (sent alerts, dividends, dedup memory)
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/stock_intelligence_system
+ExecStart=/usr/bin/python3 /home/ubuntu/stock_intelligence_system/backup_data.py
+StandardOutput=append:/home/ubuntu/stock_intelligence_system/logs/backup.log
+StandardError=append:/home/ubuntu/stock_intelligence_system/logs/backup.log
