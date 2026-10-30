@@ -249,7 +249,23 @@ def _health() -> dict:
     else:
         checks.append({"label": "Alerts today", "status": "off", "detail": "None yet today."})
 
-    # 6. Server room to breathe
+    # 6. Nightly data backup (backup_data.py, 00:05 IST)
+    bk = _read("backup_status.json", {})
+    if not bk:
+        checks.append({"label": "Data backup", "status": "warn", "detail": "No backup recorded yet."})
+    else:
+        at = datetime.fromisoformat(bk["at"])
+        when = _clock(at) + ("" if at.date() == now.date() else at.strftime(", %-d %b"))
+        age_h = (now - at).total_seconds() / 3600
+        if not bk.get("ok"):
+            checks.append({"label": "Data backup", "status": "bad", "detail": f"Last backup failed ({when}): {bk.get('error', '')}"})
+        elif age_h > 26:
+            checks.append({"label": "Data backup", "status": "warn", "detail": f"Last backup {when} — more than a day old"})
+        else:
+            checks.append({"label": "Data backup", "status": "ok",
+                           "detail": f"Last backup {when} · {bk.get('size_mb')} MB · {bk.get('kept')} nights kept on server"})
+
+    # 7. Server room to breathe
     try:
         import shutil
         disk = shutil.disk_usage(ROOT)
