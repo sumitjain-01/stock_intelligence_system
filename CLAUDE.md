@@ -8,7 +8,7 @@ Sumit Jain's automated stock news bot. Sumit is a non-coder (CMT charterholder):
 Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Discord, plus briefings, heatmaps and a dividend update.
 - **Sources:** Google News, NSE corporate announcements (filings), RSS (ET/Livemint), SEC EDGAR (global), Yahoo Finance (prices/indices), NSE bulk/block deals, insider trades, FII/DII. BSE is permanently blocked and removed.
 - **AI:** OpenAI only (gpt-4.1 for summaries/briefs/dividend extraction; embeddings for story dedup). ~₹450–1,000/month.
-- **Delivery:** Telegram goes through Tor (SOCKS5 127.0.0.1:9050) because India blocks Telegram — never remove Tor. Every alert is mirrored to Discord (`#india-stocks`, `#international-stocks`).
+- **Delivery:** Telegram goes through Tor (SOCKS5 127.0.0.1:9050) because India blocks Telegram — never remove Tor. All Telegram calls go through `bot_sender.telegram_request()` (Tor first, direct if Tor's connection fails; errors hide the token). Keep Tor updated: an outdated Tor (0.4.6) was rejected by the Tor network on 2026-10-30 and Telegram went silent for a day — fix was `sudo apt-get install --only-upgrade tor`. Bot logs from before 2026-10-31 contain the bot token: redact when showing log lines. Every alert is mirrored to Discord (`#india-stocks`, `#international-stocks`).
 - **Pipeline** (`app/scheduler/hybrid_runner.py`): fetch → match stock → freshness/dedup → noise filters → AI summary → send → record in `data/sent_alerts.json`.
 
 ## Where things are
