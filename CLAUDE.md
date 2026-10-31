@@ -21,7 +21,7 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 
 ## Schedules (IST)
 - In-bot (APScheduler, `start_scheduler()`): scan every 15 min Mon–Fri (weekends hourly). India runs every 15 min 9:00–16:00, **hourly 16:00–midnight**, every 30 min 6:30–9:00; global every 30 min. Night sleep midnight–6:30 AM (systemd timers stop/start the service). NSE filings are fetched on every India cycle (window = yesterday + today). India heatmap Mon–Fri 4:00 PM; global heatmap Mon–Sat 6:40 AM; weekly summary Sat 5 PM; alert stats 1st and 15th 10 AM.
-- Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-watchdog` every 15 min, `stockbot-backup` 00:05 IST, `botdash` (old static dashboard on :8443).
+- Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-watchdog` every 15 min, `stockbot-backup` 00:05 IST. (The old static dashboard `botdash` was retired 2026-10-31: timer and fcgiwrap disabled, nginx site removed; `dashboard_gen.py`, `cgi/` and `/etc/nginx/sites-available/botdash` kept only for undo.)
 - Watchdog restarts a stalled bot and sends Telegram warnings: bot stalled, briefing missed, NSE refusing requests (3 failures in a row).
 
 ## Watchlists (live as of 2026-10-30: 67 Indian, 48 global)
@@ -40,8 +40,9 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 - Show the user real output; verify on the server after every deploy (service active, counts, log lines). Logs: `logs/output.log` (line-buffered), `logs/briefings.log`, `logs/watchdog.log`.
 
 ## Known gaps / next steps
-1. Retire the old :8443 static dashboard (`botdash`) once the office uses the new one; consider per-user logins and an IP allow-list.
+1. Dashboard: consider per-user logins and an IP allow-list (old `botdash` retired 2026-10-31).
 2. `app/telegram/command_handler.py` still writes the CSVs directly (lost on next deploy) — route it through `app/store/watchlist.py`.
 3. No automated tests. Data backups: `backup_data.py` nightly 00:05 IST (`stockbot-backup.timer`) → `~/backups/stockbot/` on the server (14 kept); `scripts/pull_backups.sh` copies them to `~/stockbot_backups` on the Mac when run by hand (no daily Mac job — Sumit skipped it). Restore = unzip over `data/` with the bot stopped.
 4. The git remote URL on the Mac has a GitHub token typed into it — replace with a plain URL/SSH and revoke that token.
+6. Sumit decided (2026-10-31) NOT to rotate the Telegram bot token even though pre-Oct-31 logs contain it — don't re-propose; just redact when showing logs.
 5. Cost per extra feature scales with AI calls; watch alerts/day more than rupees.
