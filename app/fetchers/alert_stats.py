@@ -14,10 +14,10 @@ import requests
 
 from app.store.sent_alerts import _load as _load_alerts
 from app.fetchers.openai_cost import fetch_costs
+from app.telegram.bot_sender import telegram_request
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-SOCKS_PROXY = "socks5h://127.0.0.1:9050"
 
 
 def _get_month_alerts(days: int = 30) -> list:
@@ -102,14 +102,12 @@ def send_stats_telegram(msg: str) -> bool:
     chat = os.getenv("TELEGRAM_CHAT_ID", "")
     if not token or not chat or not msg:
         return False
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
     try:
-        resp = requests.post(url, data={
+        resp = telegram_request("POST", "sendMessage", token=token, data={
             "chat_id": chat,
             "text": msg,
             "parse_mode": "Markdown",
-        }, proxies=proxies, timeout=30)
+        }, timeout=30)
         return resp.status_code == 200
     except Exception as e:
         print(f"[AlertStats] Telegram error: {e}")

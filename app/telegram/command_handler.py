@@ -27,6 +27,8 @@ import requests
 import pandas as pd
 from datetime import datetime, timezone, timedelta
 
+from app.telegram.bot_sender import telegram_request, _redact
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 BOT_TOKEN   = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -34,7 +36,6 @@ INDIAN_CSV  = "indian_watchlist.csv"
 GLOBAL_CSV  = "global_watchlist.csv"
 IST         = timezone(timedelta(hours=5, minutes=30))
 
-_TOR_PROXY = {"http": "socks5h://127.0.0.1:9050", "https": "socks5h://127.0.0.1:9050"}
 
 _start_time = time.time()   # set at module load = bot start time
 
@@ -44,51 +45,38 @@ _start_time = time.time()   # set at module load = bot start time
 def _send(chat_id: str, text: str):
     """Send an HTML reply to a chat."""
     try:
-        resp = requests.post(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-            data={
-                "chat_id":                  chat_id,
-                "text":                     text,
-                "parse_mode":               "HTML",
-                "disable_web_page_preview": True,
-            },
-            proxies=_TOR_PROXY,
-            timeout=30,
-        )
+        resp = telegram_request("POST", "sendMessage", token=BOT_TOKEN, data={
+            "chat_id":                  chat_id,
+            "text":                     text,
+            "parse_mode":               "HTML",
+            "disable_web_page_preview": True,
+        }, timeout=30)
         result = resp.json()
         if not result.get("ok"):
             # HTML parse error → retry as plain text
             err = result.get("description", "")
             if "parse" in err.lower() or "entity" in err.lower():
                 clean = text.replace("<b>","").replace("</b>","").replace("<pre>","").replace("</pre>","").replace("<code>","").replace("</code>","").replace("<a href","").replace("</a>","")
-                requests.post(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-                    data={"chat_id": chat_id, "text": clean, "disable_web_page_preview": True},
-                    proxies=_TOR_PROXY,
-                    timeout=30,
-                )
+                telegram_request("POST", "sendMessage", token=BOT_TOKEN,
+                                 data={"chat_id": chat_id, "text": clean, "disable_web_page_preview": True},
+                                 timeout=30)
     except Exception as e:
-        print(f"[CMD] Send error: {e}")
+        print(f"[CMD] Send error: {_redact(e)}")
 
 
 def _get_updates(offset: int, timeout: int = 25) -> list:
     """Long-poll Telegram for new messages."""
     try:
-        resp = requests.get(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates",
-            params={
-                "offset":          offset,
-                "timeout":         timeout,
-                "allowed_updates": ["message"],
-            },
-            proxies=_TOR_PROXY,
-            timeout=timeout + 10,
-        )
+        resp = telegram_request("GET", "getUpdates", token=BOT_TOKEN, params={
+            "offset":          offset,
+            "timeout":         timeout,
+            "allowed_updates": ["message"],
+        }, timeout=timeout + 10)
         if resp.status_code == 200:
             return resp.json().get("result", [])
     except Exception as e:
         if "timed out" not in str(e).lower():
-            print(f"[CMD] Poll error: {e}")
+            print(f"[CMD] Poll error: {_redact(e)}")
     return []
 
 

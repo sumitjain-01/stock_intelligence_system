@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from app.fetchers.yahoo_symbols import yahoo_candidates
+from app.telegram.bot_sender import telegram_request
 from PIL import Image, ImageDraw, ImageFont
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -41,7 +42,6 @@ def _tg_token():
 def _tg_chat():
     return os.getenv("TELEGRAM_CHAT_ID", "")
 
-SOCKS_PROXY = "socks5h://127.0.0.1:9050"
 
 INDIAN_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "indian_watchlist.csv")
 GLOBAL_WATCHLIST = os.path.join(os.path.dirname(__file__), "..", "..", "global_watchlist.csv")
@@ -377,9 +377,6 @@ def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
         print("[Heatmap] No Telegram bot token/chat ID configured")
         return False
 
-    url = f"https://api.telegram.org/bot{token}/sendDocument"
-    proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
-
     now = datetime.now(IST)
     filename = f"heatmap_{now.strftime('%Y%m%d')}.png"
 
@@ -389,13 +386,8 @@ def send_heatmap_telegram(image_bytes: bytes, caption: str = "") -> bool:
 
     for attempt in range(3):
         try:
-            resp = requests.post(
-                url,
-                data=data,
-                files={"document": (filename, image_bytes, "image/png")},
-                proxies=proxies,
-                timeout=30,
-            )
+            resp = telegram_request("POST", "sendDocument", token=token, data=data,
+                                    files={"document": (filename, image_bytes, "image/png")}, timeout=30)
             if resp.status_code == 200:
                 print(f"[Heatmap] Sent to Telegram ({len(image_bytes)} bytes)")
                 return True
@@ -587,14 +579,12 @@ def generate_and_send_weekly_summary():
     # Send to Telegram
     token, chat = _tg_token(), _tg_chat()
     if token and chat:
-        tg_url = f"https://api.telegram.org/bot{token}/sendMessage"
-        proxies = {"http": SOCKS_PROXY, "https": SOCKS_PROXY}
         try:
-            requests.post(tg_url, data={
+            telegram_request("POST", "sendMessage", token=token, data={
                 "chat_id": chat,
                 "text": msg,
                 "parse_mode": "Markdown",
-            }, proxies=proxies, timeout=30)
+            }, timeout=30)
             print("[Weekly] Sent to Telegram")
         except Exception as e:
             print(f"[Weekly] Telegram error: {e}")
