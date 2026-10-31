@@ -302,7 +302,11 @@
       "Bash(cd \"/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master\" && cp \"/Users/sumitjain/Downloads/CMT Association Participating Prep Provider Stamp.png\" public/cmt-prep-provider-badge.png && ls -la public/cmt-prep-provider-badge.png && echo \"=== homepage footer trademark line ===\" && grep -n \"not affiliated\\\\|registered trademark\\\\|Purpose-built\" src/app/page.tsx && echo \"=== about trademark ===\" && grep -n \"not affiliated\\\\|registered trademark\" src/app/about/page.tsx)",
       "Bash(node ./_tmp_cmt_blog.mjs)",
       "Bash(node ./_tmp_qbank_blog.mjs)",
-      "Bash(node ./_tmp_qbank2.mjs)"
+      "Bash(node ./_tmp_qbank2.mjs)",
+      "Bash(cd \"/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master\")",
+      "Bash(node --input-type=module -e ' *)",
+      "Read(//Users/sumitjain/.claude/projects/-Users-sumitjain-Documents-SUMIT-Chartix-in--SUMIT-S-PROJ-master/memory/**)",
+      "Read(//Users/sumitjain/.claude/projects/**)"
     ]
   }
 }

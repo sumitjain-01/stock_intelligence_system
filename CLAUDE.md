@@ -44,5 +44,5 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 2. `app/telegram/command_handler.py` still writes the CSVs directly (lost on next deploy) — route it through `app/store/watchlist.py`.
 3. No automated tests. Data backups: `backup_data.py` nightly 00:05 IST (`stockbot-backup.timer`) → `~/backups/stockbot/` on the server (14 kept); `scripts/pull_backups.sh` copies them to `~/stockbot_backups` on the Mac when run by hand (no daily Mac job — Sumit skipped it). Restore = unzip over `data/` with the bot stopped.
 4. The git remote URL on the Mac has a GitHub token typed into it — replace with a plain URL/SSH and revoke that token.
-6. Sumit decided (2026-10-31) NOT to rotate the Telegram bot token even though pre-Oct-31 logs contain it — don't re-propose; just redact when showing logs.
 5. Cost per extra feature scales with AI calls; watch alerts/day more than rupees.
+6. Sumit decided (2026-10-31) NOT to rotate the Telegram bot token even though pre-Oct-31 logs contain it — don't re-propose; just redact when showing logs.
