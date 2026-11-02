@@ -40,6 +40,7 @@ WATCHLIST = ROOT / "unlisted_watchlist.csv"
 STATE = ROOT / "data" / "unlisted_news.json"
 
 LOOKBACK = "3d"            # Google News window; the seen-list stops repeats
+MAX_AGE_DAYS = 4           # enforced here too: Google ignores when: on long OR queries
 SEEN_DAYS = 30             # how long a headline is remembered
 PER_COMPANY = 15           # newest headlines per company passed to the AI
 MAX_CHARS = 3800           # Telegram's limit is 4096
@@ -118,6 +119,8 @@ def _search(query: str) -> list:
         source = (e.get("source") or {}).get("title", "")
         title = raw[: -len(source) - 3].strip() if source and raw.endswith(" - " + source) else raw
         ts = calendar.timegm(e.published_parsed) if e.get("published_parsed") else 0
+        if not ts or datetime.now(timezone.utc).timestamp() - ts > MAX_AGE_DAYS * 86400:
+            continue
         out.append({"title": title, "source": source, "link": e.get("link", ""), "ts": ts})
     out.sort(key=lambda a: a["ts"], reverse=True)
     return out[:PER_COMPANY]
@@ -196,8 +199,8 @@ def format_messages(items: list) -> list:
         lines = [f"🏢 <b>{html.escape(company)}</b>"]
         for a in [x for x in items if x["company"] == company]:
             d = datetime.fromtimestamp(a["ts"], IST).strftime("%-d %b") if a["ts"] else ""
-            meta = " · ".join(p for p in (html.escape(a["source"]), d) if p)
-            lines.append(f"• {html.escape(a['title'])}\n   <i>{meta}</i> · <a href=\"{html.escape(a['link'], quote=True)}\">read</a>")
+            meta = " · ".join(p for p in (html.escape(a["source"], quote=False), d) if p)
+            lines.append(f"• {html.escape(a['title'], quote=False)}\n   <i>{meta}</i> · <a href=\"{html.escape(a['link'], quote=True)}\">read</a>")
         blocks.append("\n".join(lines))
     msgs, cur = [], head
     for b in blocks:
