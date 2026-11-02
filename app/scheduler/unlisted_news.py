@@ -44,6 +44,14 @@ SEEN_DAYS = 30             # how long a headline is remembered
 PER_COMPANY = 15           # newest headlines per company passed to the AI
 MAX_CHARS = 3800           # Telegram's limit is 4096
 
+# Second search per company, for corporate events only. Without it a busy name
+# like HDFC Securities returns ~15 broker stock-tip headlines a day, which can
+# push real company news (a rights issue, results) out of the newest-15 cut.
+EVENT_WORDS = ('"rights issue" OR "bonus issue" OR "stock split" OR buyback OR dividend OR IPO OR DRHP '
+               'OR results OR profit OR loss OR revenue OR valuation OR funding OR raises OR "stake" '
+               'OR acquisition OR acquires OR merger OR CEO OR appoints OR resigns OR RBI OR SEBI OR penalty '
+               'OR "board approves" OR "share allotment" OR unlisted')
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -58,7 +66,7 @@ Return JSON: {"keep": [{"id": <id>, "event": "<short label of the underlying eve
 
 Keep a headline only if BOTH are true:
 1. It is about that exact company, or the brand/subsidiary shown in brackets after its name (e.g. Yarn Bazaar, Fino Payments Bank, Junio, IGP). Drop namesakes and unrelated uses of the words (e.g. "neuron" in science news, IGP meaning a police Inspector General).
-2. It reports something material about the company itself: fundraising or valuation, IPO / DRHP / listing plans, financial results or profit/loss, stake sales or share transfers, mergers/acquisitions, regulator or court action (RBI, SEBI, licences), leadership changes, major contracts, expansion, product launches, plant/store openings, layoffs, ratings.
+2. It reports something material about the company itself: corporate actions (rights issue, bonus, split, buyback, dividend, share allotment), fundraising or valuation, IPO / DRHP / listing plans, financial results or profit/loss, stake sales or share transfers, mergers/acquisitions, regulator or court action (RBI, SEBI, licences), leadership changes, major contracts, expansion, product launches, plant/store openings, layoffs, ratings.
 
 Always drop:
 - HDFC Securities acting as a broker: stock picks, target prices, "stocks to buy", market outlooks, technical views, analyst quotes about other companies. Keep only news about HDFC Securities as a business (results, IPO, CEO, licences, penalties, products).
@@ -125,6 +133,8 @@ def collect() -> tuple:
         query = (row.get("query") or "").strip() or f'"{name}"'
         try:
             arts = _search(query)
+            have = {_norm(a["title"]) for a in arts}
+            arts += [a for a in _search(f"({query}) ({EVENT_WORDS})") if _norm(a["title"]) not in have]
         except Exception as e:
             failed += 1
             print(f"  ⚠️  {name}: Google News failed ({type(e).__name__})")
