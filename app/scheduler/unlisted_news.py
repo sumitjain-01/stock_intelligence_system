@@ -63,7 +63,8 @@ Keep a headline only if BOTH are true:
 Always drop:
 - HDFC Securities acting as a broker: stock picks, target prices, "stocks to buy", market outlooks, technical views, analyst quotes about other companies. Keep only news about HDFC Securities as a business (results, IPO, CEO, licences, penalties, products).
 - Listicles, "top unlisted shares", company-profile/database pages (Tracxn, Crunchbase), LinkedIn posts, job ads, sponsored content.
-- A headline that repeats a story in ALREADY SENT, and duplicates within today's list: when several outlets report the same event, keep only one (prefer a major business outlet).
+- A headline that repeats a story in ALREADY SENT.
+- Duplicates: headlines about the same event (e.g. the same quarterly results, the same funding round, the same RBI decision) are duplicates even when worded differently, from different outlets or dated a day or two apart. Keep exactly ONE per event — the most informative, preferring a major business outlet.
 
 If nothing qualifies, return {"keep": []}."""
 
