@@ -270,6 +270,18 @@ def ai_filter(cands: list, recent_sent: list) -> list:
 
 # ── message ─────────────────────────────────────────────────────────────
 
+def _real_url(link: str) -> str:
+    """Publisher's own URL. Google News links are redirects; decoding works ~half the time."""
+    if "news.google.com" not in link:
+        return link
+    try:
+        from app.fetchers.gnews_decoder import decode_google_news_url
+        url = decode_google_news_url(link) or ""
+    except Exception:
+        url = ""
+    return url if url.startswith("http") and "news.google.com" not in url else ""
+
+
 def format_messages(items: list) -> list:
     """One or more Telegram-sized messages, grouped by company."""
     now = datetime.now(IST)
@@ -280,7 +292,12 @@ def format_messages(items: list) -> list:
         for a in [x for x in items if x["company"] == company]:
             d = datetime.fromtimestamp(a["ts"], IST).strftime("%-d %b") if a["ts"] else ""
             meta = " · ".join(p for p in (html.escape(a["source"], quote=False), d) if p)
-            lines.append(f"• {html.escape(a['title'], quote=False)}\n   <i>{meta}</i> · <a href=\"{html.escape(a['link'], quote=True)}\">read</a>")
+            line = f"• {html.escape(a['title'], quote=False)}\n   <i>{meta}</i>"
+            if a.get("url"):        # real article address, shown in full so it can be copied/shared
+                line += f"\n   🔗 {html.escape(a['url'], quote=False)}"
+            else:                   # Google News redirect: too long to show, so hide behind text
+                line += f"\n   🔗 <a href=\"{html.escape(a['link'], quote=True)}\">Open article</a>"
+            lines.append(line)
         blocks.append("\n".join(lines))
     msgs, cur = [], head
     for b in blocks:
@@ -318,7 +335,10 @@ def build() -> tuple:
         return state, cands, []
     week_ago = (datetime.now(IST) - timedelta(days=7)).strftime("%Y-%m-%d")
     recent = [s for s in state["sent"] if s.get("date", "") >= week_ago]
-    return state, cands, ai_filter(cands, recent)
+    keep = ai_filter(cands, recent)
+    for a in keep:
+        a["url"] = _real_url(a["link"])
+    return state, cands, keep
 
 
 async def send_unlisted_news():
