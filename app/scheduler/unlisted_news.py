@@ -57,7 +57,7 @@ Each candidate is: [id] COMPANY | headline | source | date.
 Return JSON: {"keep": [{"id": <id>, "event": "<short label of the underlying event, e.g. 'Q2 FY27 results' or 'RBI SFB approval'>"}, ...]}
 
 Keep a headline only if BOTH are true:
-1. It is about that exact company (or, for Fino Paytech, its subsidiary Fino Payments Bank). Drop namesakes and unrelated uses of the words (e.g. "neuron" in science news).
+1. It is about that exact company, or the brand/subsidiary shown in brackets after its name (e.g. Yarn Bazaar, Fino Payments Bank, Junio, IGP). Drop namesakes and unrelated uses of the words (e.g. "neuron" in science news, IGP meaning a police Inspector General).
 2. It reports something material about the company itself: fundraising or valuation, IPO / DRHP / listing plans, financial results or profit/loss, stake sales or share transfers, mergers/acquisitions, regulator or court action (RBI, SEBI, licences), leadership changes, major contracts, expansion, product launches, plant/store openings, layoffs, ratings.
 
 Always drop:
