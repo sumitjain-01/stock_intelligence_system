@@ -1,6 +1,6 @@
 # Stock Intelligence System — News Bot
 
-Sumit Jain's automated stock news bot. Sumit is a non-coder (CMT charterholder): explain in plain language, give one clear recommendation, show real command output (never invent sample output). Last updated 2026-10-30.
+Sumit Jain's automated stock news bot. Sumit is a non-coder (CMT charterholder): explain in plain language, give one clear recommendation, show real command output (never invent sample output). Last updated 2026-11-02.
 
 **This is NOT Chartix** (the CMT exam-prep website). Chartix lives at `/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master` (trailing space after `Chartix.in` — quote the path). Keep Chartix files out of this repo.
 
