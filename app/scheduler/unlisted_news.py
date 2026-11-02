@@ -54,7 +54,7 @@ HEADERS = {
 FILTER_PROMPT = """You screen news headlines for an investor who holds UNLISTED (pre-IPO) shares of Indian companies.
 
 Each candidate is: [id] COMPANY | headline | source | date.
-Return JSON: {"keep": [<id>, ...]}
+Return JSON: {"keep": [{"id": <id>, "event": "<short label of the underlying event, e.g. 'Q2 FY27 results' or 'RBI SFB approval'>"}, ...]}
 
 Keep a headline only if BOTH are true:
 1. It is about that exact company (or, for Fino Paytech, its subsidiary Fino Payments Bank). Drop namesakes and unrelated uses of the words (e.g. "neuron" in science news).
@@ -64,7 +64,7 @@ Always drop:
 - HDFC Securities acting as a broker: stock picks, target prices, "stocks to buy", market outlooks, technical views, analyst quotes about other companies. Keep only news about HDFC Securities as a business (results, IPO, CEO, licences, penalties, products).
 - Listicles, "top unlisted shares", company-profile/database pages (Tracxn, Crunchbase), LinkedIn posts, job ads, sponsored content.
 - A headline that repeats a story in ALREADY SENT.
-- Duplicates: headlines about the same event (e.g. the same quarterly results, the same funding round, the same RBI decision) are duplicates even when worded differently, from different outlets or dated a day or two apart. Keep exactly ONE per event — the most informative, preferring a major business outlet.
+- Duplicates: headlines about the same event (e.g. the same quarterly results, the same funding round, the same RBI decision) are duplicates even when worded differently, from different outlets or dated a day or two apart. Keep exactly ONE per event — the most informative, preferring a major business outlet. Never list two ids with the same event label.
 
 If nothing qualifies, return {"keep": []}."""
 
@@ -161,8 +161,18 @@ def ai_filter(cands: list, recent_sent: list) -> list:
     )
     r.raise_for_status()
     keep = json.loads(r.json()["choices"][0]["message"]["content"]).get("keep", [])
-    ids = sorted({int(i) for i in keep if str(i).lstrip("-").isdigit() and 0 <= int(i) < len(cands)})
-    return [cands[i] for i in ids]
+    ids, events = [], set()
+    for k in keep:
+        i = k.get("id") if isinstance(k, dict) else k
+        if not str(i).isdigit() or int(i) >= len(cands):
+            continue
+        # Belt and braces: the model sometimes keeps two reports of one event
+        ev = (cands[int(i)]["company"], _norm(str(k.get("event", "")) if isinstance(k, dict) else str(i)))
+        if ev[1] and ev in events:
+            continue
+        events.add(ev)
+        ids.append(int(i))
+    return [cands[i] for i in sorted(set(ids))]
 
 
 # ── message ─────────────────────────────────────────────────────────────
