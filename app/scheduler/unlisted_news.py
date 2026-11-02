@@ -5,10 +5,16 @@ Daily news digest for unlisted (pre-IPO) Indian companies. Runs once a day at
 4:00 PM IST from a systemd timer (`run_briefing.py unlisted`) and sends ONE
 message — only when something new and material was reported.
 
-Unlisted companies have no NSE filings and no Yahoo price, so Google News is
-the only source. Each company is searched with the query in
-unlisted_watchlist.csv (quoted names; add a brand name there if a company is
-better known by it). One AI call then keeps only headlines that are really
+Unlisted companies have no NSE filings and no Yahoo price. Sources:
+  1. Google News — each company is searched with the query in
+     unlisted_watchlist.csv (quoted names; add a brand name there if a company
+     is better known by it), plus a second corporate-events search.
+  2. Unlisted-share dealer blogs (Stockify, Planify) — they report corporate
+     actions such as rights issues that never reach news sites (HDFC
+     Securities' Oct 2026 rights issue was only on Stockify). Read through the
+     sitemaps their robots.txt publish; an article is new if its URL wasn't in
+     the sitemap last time, and it matches a company if a quoted name from
+     its query appears in the URL slug. One AI call then keeps only headlines that are really
 about that company and material (funding, IPO/DRHP, results, stake sales,
 regulator action, leadership, M&A…) and drops namesakes, broker stock tips,
 listicles and repeats. The headlines themselves are sent as published — the
@@ -53,6 +59,15 @@ EVENT_WORDS = ('"rights issue" OR "bonus issue" OR "stock split" OR buyback OR d
                'OR acquisition OR acquires OR merger OR CEO OR appoints OR resigns OR RBI OR SEBI OR penalty '
                'OR "board approves" OR "share allotment" OR unlisted')
 
+# Dealer sitemaps. UnlistedZone and Precize were checked (Nov 2026) and left out:
+# their sitemaps re-stamp every URL daily and have no blog section to diff.
+DEALER_SITEMAPS = [
+    ("Stockify", "https://stockify.net.in/post-sitemap.xml"),
+    ("Planify",  "https://www.planify.in/sitemap-planify-news.xml"),
+    ("Planify",  "https://www.planify.in/sitemap-articles.xml"),
+]
+DEALER_FIRST_RUN_DAYS = 7  # first sight of a dated sitemap: report its last week only
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -62,7 +77,7 @@ HEADERS = {
 
 FILTER_PROMPT = """You screen news headlines for an investor who holds UNLISTED (pre-IPO) shares of Indian companies.
 
-Each candidate is: [id] COMPANY | headline | source | date.
+Each candidate is: [id] COMPANY | headline | source | date. Stockify and Planify are unlisted-share dealer blogs: they are a valid source for company corporate actions and results.
 Return JSON: {"keep": [{"id": <id>, "event": "<short label of the underlying event, e.g. 'Q2 FY27 results' or 'RBI SFB approval'>"}, ...]}
 
 Keep a headline only if BOTH are true:
@@ -126,9 +141,73 @@ def _search(query: str) -> list:
     return out[:PER_COMPANY]
 
 
-def collect() -> tuple:
+def _slug_terms(row: dict) -> list:
+    """URL-slug forms of the quoted names in a company's query: "Yarn Bazaar" → "yarn-bazaar"."""
+    names = re.findall(r'"([^"]+)"', row.get("query") or "") or [row["name"]]
+    return [re.sub(r"[^a-z0-9]+", "-", n.lower().replace(".com", "")).strip("-") for n in names]
+
+
+def _page_title(url: str) -> str:
+    r = requests.get(url, headers=HEADERS, timeout=20)
+    r.raise_for_status()
+    m = (re.search(r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"', r.text)
+         or re.search(r"<title>(.*?)</title>", r.text, re.S))
+    t = html.unescape(m.group(1)).strip() if m else ""
+    return re.sub(r"\s*[|–-]\s*(Stockify|Planify)\s*$", "", t)
+
+
+def _dealer_items(state: dict) -> list:
+    """New dealer-blog articles about watched companies. Updates state["dealer_urls"] in memory."""
+    rows = load_unlisted_watchlist()
+    terms = [(row["name"].strip(), _slug_terms(row)) for row in rows]
+    known_all = state.setdefault("dealer_urls", {})
+    now = datetime.now(timezone.utc).timestamp()
+    out = []
+    for source, sm in DEALER_SITEMAPS:
+        try:
+            r = requests.get(sm, headers=HEADERS, timeout=30)
+            r.raise_for_status()
+        except Exception as e:
+            print(f"  ⚠️  {source} sitemap failed ({type(e).__name__})")
+            continue
+        urls = {}
+        for block in re.findall(r"<url>(.*?)</url>", r.text, re.S):
+            loc = re.search(r"<loc>\s*(.*?)\s*</loc>", block)
+            mod = re.search(r"<lastmod>\s*(.*?)\s*</lastmod>", block)
+            if loc:
+                urls[html.unescape(loc.group(1))] = mod.group(1) if mod else ""
+        first = sm not in known_all
+        known = set(known_all.get(sm, []))
+        hits = 0
+        for url, mod in urls.items():
+            if url in known:
+                continue
+            ts = 0
+            if mod:
+                try:
+                    ts = datetime.fromisoformat(mod.replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    pass
+            if first and (not ts or now - ts > DEALER_FIRST_RUN_DAYS * 86400):
+                continue           # baseline: don't report a site's whole archive
+            slug = "-" + url.rstrip("/").rsplit("/", 1)[-1].lower() + "-"
+            company = next((n for n, ts_ in terms if any(f"-{t}-" in slug for t in ts_ if t)), None)
+            if not company:
+                continue
+            try:
+                title = _page_title(url)
+            except Exception:
+                title = slug.strip("-").replace("-", " ").capitalize()
+            out.append({"title": title, "source": source, "link": url, "ts": ts or now, "company": company})
+            hits += 1
+        known_all[sm] = sorted(known | set(urls))
+        print(f"  {source} ({sm.rsplit('/', 1)[-1]}): {len(urls)} articles, {hits} new about your companies"
+              + (" [first run — baseline saved]" if first else ""))
+    return out
+
+
+def collect(state: dict) -> tuple:
     """Returns (candidates not seen before, number of companies that failed to fetch)."""
-    state = _read_state()
     seen = state["seen"]
     cands, failed = [], 0
     for row in load_unlisted_watchlist():
@@ -147,6 +226,7 @@ def collect() -> tuple:
         for a in new:
             a["company"] = name
             cands.append(a)
+    cands += [a for a in _dealer_items(state) if _norm(a["title"]) not in seen]
     return cands, failed
 
 
@@ -230,7 +310,7 @@ def _remember(state: dict, cands: list, sent: list):
 
 def build() -> tuple:
     state = _read_state()
-    cands, failed = collect()
+    cands, failed = collect(state)
     total = len(load_unlisted_watchlist())
     if failed and failed == total:
         raise RuntimeError("Google News failed for every company")
