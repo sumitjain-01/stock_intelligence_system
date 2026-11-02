@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily unlisted-company news (16:00 IST) schedule
+
+[Timer]
+# Server clock is UTC; 10:30 UTC = 16:00 IST, every day
+OnCalendar=*-*-* 10:30:00
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

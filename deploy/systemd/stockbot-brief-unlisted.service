@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily unlisted-company news (16:00 IST)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/stock_intelligence_system
+ExecStart=/usr/bin/python3 /home/ubuntu/stock_intelligence_system/run_briefing.py unlisted
+MemoryMax=300M
+TimeoutStartSec=900
+StandardOutput=append:/home/ubuntu/stock_intelligence_system/logs/briefings.log
+StandardError=append:/home/ubuntu/stock_intelligence_system/logs/briefings.log

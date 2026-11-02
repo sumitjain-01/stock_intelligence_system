@@ -14,7 +14,7 @@ As systemd timers they are immune to the bot's load, restarts and OOM kills,
 and Persistent=true means a briefing missed while the machine was down runs
 as soon as it comes back.
 
-Usage: python3 run_briefing.py {india|global|dividend}
+Usage: python3 run_briefing.py {india|global|dividend|unlisted}
 """
 
 import os
@@ -67,8 +67,11 @@ def main():
     elif kind == "dividend":
         from app.scheduler.dividend_digest import send_weekly_dividend_digest
         job = send_weekly_dividend_digest
+    elif kind == "unlisted":
+        from app.scheduler.unlisted_news import send_unlisted_news
+        job = send_unlisted_news
     else:
-        print("usage: run_briefing.py {india|global|dividend}")
+        print("usage: run_briefing.py {india|global|dividend|unlisted}")
         sys.exit(2)
 
     stamp = datetime.now(IST).strftime("%d %b %H:%M IST")
