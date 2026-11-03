@@ -1,6 +1,6 @@
 # Stock Intelligence System — News Bot
 
-Sumit Jain's automated stock news bot. Sumit is a non-coder (CMT charterholder): explain in plain language, give one clear recommendation, show real command output (never invent sample output). Last updated 2026-11-02.
+Sumit Jain's automated stock news bot. Sumit is a non-coder (CMT charterholder): explain in plain language, give one clear recommendation, show real command output (never invent sample output). Last updated 2026-11-03.
 
 **This is NOT Chartix** (the CMT exam-prep website). Chartix lives at `/Users/sumitjain/Documents/SUMIT/Chartix.in /SUMIT-S-PROJ-master` (trailing space after `Chartix.in` — quote the path). Keep Chartix files out of this repo.
 
@@ -24,8 +24,8 @@ Watches Indian + global stocks, sends AI-summarised alerts to Telegram and Disco
 - Systemd timers (outside the bot, immune to bot load): `stockbot-brief-india` 6:00 PM Mon–Fri, `stockbot-brief-global` 7:30 AM, `stockbot-brief-dividend` 7:00 PM Mon–Sat (messages only when a dividend is newly confirmed), `stockbot-brief-unlisted` 4:00 PM daily (unlisted-company news, only when something new), `stockbot-watchdog` every 15 min, `stockbot-backup` 00:05 IST. (The old static dashboard `botdash` was retired 2026-10-31: timer and fcgiwrap disabled, nginx site removed; `dashboard_gen.py`, `cgi/` and `/etc/nginx/sites-available/botdash` kept only for undo.)
 - Watchdog restarts a stalled bot and sends Telegram warnings: bot stalled, briefing missed, NSE refusing requests (3 failures in a row).
 
-## Watchlists (live as of 2026-10-30: 67 Indian, 48 global)
-- The Indian CSV still lists 68; Venky's (VENKEYS) was removed via the live dashboard on 2026-10-29, so the bot tracks 67. Check live counts on the server with the loaders below, not by counting CSV rows.
+## Watchlists (live as of 2026-11-03: 69 Indian, 48 global)
+- The Indian CSV lists 70; Venky's (VENKEYS) was removed via the live dashboard on 2026-10-29, so the bot tracks 69. Aarti Drugs and Mrs. Bectors Food added 2026-11-03 (headlines say "Mrs Bectors" — extra spellings live in `_EXTRA_NAMES` in `app/filters/stock_matcher.py`). Check live counts on the server with the loaders below, not by counting CSV rows.
 - Source of truth = `indian_watchlist.csv` / `global_watchlist.csv` **plus** `data/watchlist_overrides.json` (dashboard edits; gitignored, survives deploys). **Always read watchlists through `app/store/watchlist.py` (`load_indian_watchlist`, `load_global_watchlist`) — never `pd.read_csv` the CSVs.**
 - Indian stocks are keyed by NSE `symbol`; global by ticker **plus a required `exchange`** (NYSE, NASDAQ, TSX, ASX, LSE, XETR, HKEX, TSE, EURONEXT, BME). The exchange decides the Yahoo symbol via `app/fetchers/yahoo_symbols.py` (a bare foreign ticker can silently price a different company) — keep heatmap and movers on that helper. Sumit edits by telling Claude "add/remove X" → edit the CSV → commit/push → deploy.
 
