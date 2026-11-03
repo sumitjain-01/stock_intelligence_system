@@ -60,6 +60,13 @@ _OTHER_COMPANIES = {
 }
 
 
+# Headline spellings the name/ticker rules cannot catch. "Mrs. Bectors Food
+# Specialities" is written "Mrs Bectors", "Mrs. Bectors Food", "Mrs Bector's".
+_EXTRA_NAMES = {
+    "BECTORFOOD": re.compile(r"\bMRS\.?\s+BECTOR"),
+}
+
+
 def short_name(name: str) -> str:
     """'Alkyl Amines Chemicals Ltd.' -> 'Alkyl Amines Chemicals'"""
     n = (name or "").strip()
@@ -106,6 +113,9 @@ def matches_stock(title: str, name: str, symbol: str = "") -> bool:
     if name and name.upper() in title_upper:
         return True
     if _name_hit(short_name(name), title_upper):
+        return True
+    extra = _EXTRA_NAMES.get(sym)
+    if extra and extra.search(title_upper):
         return True
     other = _OTHER_COMPANIES.get(sym)
     if other and other.search(title_upper):
