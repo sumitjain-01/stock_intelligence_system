@@ -130,7 +130,7 @@ SCHEDULE = [
     ("heat:global", "Global heatmap",      (6, 40),  range(0, 6), 30),
     ("brief:global", "Global morning brief", (7, 30), range(0, 5), 60),
     ("heat:india",  "India heatmap",       (16, 0),  range(0, 5), 30),
-    ("brief:unlisted", "Unlisted stocks news (messages only if something new)", (16, 0), range(0, 7), 60),
+    ("brief:unlisted", "Unlisted stocks news (daily; \"no news\" note on quiet days)", (16, 0), range(0, 7), 60),
     ("brief:india", "India closing brief", (18, 0),  range(0, 5), 60),
     ("brief:dividend", "Dividend check (messages only if something new)", (19, 0), range(0, 6), 60),
 ]
