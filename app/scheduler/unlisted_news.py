@@ -284,6 +284,12 @@ def _real_url(link: str) -> str:
     return url if url.startswith("http") and "news.google.com" not in url else ""
 
 
+def no_news_message(n_companies: int) -> str:
+    now = datetime.now(IST)
+    return (f"🔒 <b>Unlisted Stocks — News</b>\n📅 {now.strftime('%-d %b %Y')}\n\n"
+            f"No important news today on your {n_companies} unlisted companies.")
+
+
 def format_messages(items: list) -> list:
     """One or more Telegram-sized messages, grouped by company."""
     now = datetime.now(IST)
@@ -348,8 +354,13 @@ async def send_unlisted_news():
     state, cands, keep = build()
     print(f"  {len(cands)} new headlines, {len(keep)} worth sending")
     if not keep:
+        # Sumit asked for a daily "nothing today" note, so silence never
+        # leaves them wondering whether the check ran.
+        ok = await send_india(no_news_message(len(load_unlisted_watchlist())))
+        if ok is False:
+            raise RuntimeError("Unlisted news delivery failed")
         _remember(state, cands, [])
-        print("✅ Nothing new — no message sent")
+        print("✅ Nothing new — 'no news' message sent")
         return
     for msg in format_messages(keep):
         ok = await send_india(msg)
@@ -369,4 +380,4 @@ if __name__ == "__main__":
         # Preview only: prints the message, sends nothing, remembers nothing.
         _, cands, keep = build()
         print(f"\n{len(cands)} new headlines → {len(keep)} kept\n")
-        print("\n\n----- next message -----\n\n".join(format_messages(keep)) if keep else "(no message today)")
+        print("\n\n----- next message -----\n\n".join(format_messages(keep)) if keep else no_news_message(len(load_unlisted_watchlist())))
