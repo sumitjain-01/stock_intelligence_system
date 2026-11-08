@@ -185,6 +185,16 @@ def _save_last_alert_time():
         json.dump({"ts": time.time()}, f)
 
 
+LIVENESS_FILE = "data/liveness.json"
+
+def _save_liveness():
+    """Updated every pipeline run so the external watchdog knows we're alive,
+    even on weekend scans that don't send alerts or heartbeat messages."""
+    os.makedirs("data", exist_ok=True)
+    with open(LIVENESS_FILE, "w") as f:
+        json.dump({"ts": time.time()}, f)
+
+
 # ── Region run-timing ─────────────────────────────────────────────────────────
 # Schedule rules (all times IST):
 #   Indian news : every 15 min during market hours (09:00–16:00)
@@ -965,6 +975,13 @@ async def run_pipeline():
                 print("    📲  Heartbeat sent (no updates for 1 hour)")
             except Exception as e:
                 print(f"    Heartbeat Error: {e}")
+
+    # ── Liveness: tell the external watchdog we ran ──
+    # Separate from last_alert_time.json so the heartbeat message logic is
+    # unchanged. Without this, weekend scans (every 60 min) that land < 60 min
+    # after a mid-hour restart skip the heartbeat, last_alert_time.json goes
+    # stale at 75 min, and the watchdog restarts a perfectly healthy bot.
+    _save_liveness()
 
     # Duration is logged because cycle overrun is what starves everything else
     # on this single-core box. During market hours both regions may run (India

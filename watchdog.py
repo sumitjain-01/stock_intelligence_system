@@ -8,10 +8,12 @@ heartbeat, but that runs inside the bot process — so when the bot is dead or
 the box is wedged (as on 2026-08-05) it sends nothing, which is exactly when
 you need to hear about it.
 
-Liveness signal: data/last_alert_time.json is refreshed both when an alert is
-sent AND by the bot's own hourly heartbeat, so on a healthy bot it is never
-older than ~60 minutes. Older than SILENCE_LIMIT_MIN means the bot has stopped
-doing useful work, whether it crashed, hung, or was OOM-killed.
+Liveness signal: data/liveness.json is refreshed on every pipeline run (even
+when no alerts are sent), so on a healthy bot it is never older than ~15 min
+on weekdays or ~60 min on weekends. Falls back to data/last_alert_time.json
+(updated on alert send and hourly heartbeat) for bots before this change.
+Older than SILENCE_LIMIT_MIN means the bot has stopped doing useful work,
+whether it crashed, hung, or was OOM-killed.
 
 Actions: restarts the service, then notifies. Re-notifies at most once per
 RENOTIFY_MIN so a long outage doesn't spam the channel.
@@ -34,6 +36,7 @@ load_dotenv(".env")
 from app.telegram.bot_sender import send_message, _send_sync_discord, DISCORD_WEBHOOK_URL
 
 LAST_ALERT_FILE = "data/last_alert_time.json"
+LIVENESS_FILE   = "data/liveness.json"       # updated every pipeline run (not just alerts/heartbeat)
 STATE_FILE      = "data/watchdog_state.json"
 SERVICE         = "stockbot"
 
@@ -191,7 +194,11 @@ def main():
 
     late = _overdue_briefings()
     active   = _service_active()
-    last_ts  = _read_json(LAST_ALERT_FILE, {}).get("ts", 0)
+    # Prefer the liveness file (updated every pipeline run); fall back to
+    # last_alert_time.json for bots that haven't deployed the liveness change yet.
+    live_ts  = _read_json(LIVENESS_FILE, {}).get("ts", 0)
+    alert_ts = _read_json(LAST_ALERT_FILE, {}).get("ts", 0)
+    last_ts  = max(live_ts, alert_ts) or 0
     silent_m = (now - last_ts) / 60 if last_ts else 9999
 
     healthy = active and silent_m < SILENCE_LIMIT_MIN and not late
