@@ -8,3 +8,6 @@ __pycache__/
 *.pyc
 .DS_Store
 _staging_/
+HANDOFF_CONTEXT.md
+all.txt
+urls.txt
