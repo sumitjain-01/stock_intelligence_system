@@ -180,37 +180,24 @@ def fetch_bse_financial_results(watchlist_bse_codes: list = None) -> list:
     return results
 
 
-NSE_HOME    = "https://www.nseindia.com"
-NSE_HEADERS = {
-    "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept":          "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer":         "https://www.nseindia.com/",
-}
+from app.fetchers.nse_session import nse_get
 
 
 def fetch_nse_price(nse_symbol: str) -> dict:
     """
     Returns live NSE price for a given NSE symbol (e.g. 'IRCTC', 'DIXON').
-    Requires a cookie handshake with NSE homepage first.
     """
     if not nse_symbol or str(nse_symbol).strip().lower() in ("", "nan", "n/a"):
         return {"price": "N/A", "change_pct": "N/A"}
 
     symbol = str(nse_symbol).strip().upper()
-    session = requests.Session()
-    session.headers.update(NSE_HEADERS)
 
     try:
-        # ── NSE requires a valid cookie — hit homepage first ──
-        session.get(NSE_HOME, timeout=10)
-        time.sleep(0.3)
-
-        resp = session.get(
+        resp = nse_get(
             f"https://www.nseindia.com/api/quote-equity?symbol={symbol}",
-            timeout=10,
+            timeout=10, label="NSE Price",
         )
-        if resp.status_code != 200:
+        if resp is None:
             return {"price": "N/A", "change_pct": "N/A"}
 
         data       = resp.json()
@@ -250,15 +237,6 @@ def fetch_price_movers(stocks: list, threshold_pct: float = 3.0) -> dict:
     """
     movers = {}
 
-    # Single NSE cookie handshake for all requests
-    session = requests.Session()
-    session.headers.update(NSE_HEADERS)
-    try:
-        session.get(NSE_HOME, timeout=10)
-        time.sleep(0.5)
-    except Exception:
-        pass
-
     for stock in stocks:
         bse_code   = str(stock.get("BSE Code", "")).strip()
         nse_symbol = str(stock.get("symbol",   "")).strip().upper()
@@ -268,11 +246,11 @@ def fetch_price_movers(stocks: list, threshold_pct: float = 3.0) -> dict:
             continue
 
         try:
-            resp = session.get(
+            resp = nse_get(
                 f"https://www.nseindia.com/api/quote-equity?symbol={nse_symbol}",
-                timeout=8,
+                timeout=8, label="NSE Movers",
             )
-            if resp.status_code != 200:
+            if resp is None:
                 continue
 
             price_info = resp.json().get("priceInfo", {})

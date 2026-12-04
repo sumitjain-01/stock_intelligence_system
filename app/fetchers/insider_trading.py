@@ -23,17 +23,9 @@ Key fields from NSE:
   acqfromDt       → Transaction date
 """
 
-import time
-import requests
 from datetime import datetime, timedelta
 
-NSE_HOME = "https://www.nseindia.com"
-NSE_HEADERS = {
-    "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept":          "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer":         "https://www.nseindia.com/",
-}
+from app.fetchers.nse_session import nse_get
 
 # Only alert on actual buy/sell — skip pledge/revoke/ESOP etc.
 ACTIONABLE_TYPES = {"buy", "sell"}
@@ -42,24 +34,12 @@ ACTIONABLE_TYPES = {"buy", "sell"}
 SIGNAL_CATEGORIES = {"promoters", "promoter", "promoter group", "director", "key managerial personnel", "kmp"}
 
 
-def _nse_session() -> requests.Session:
-    session = requests.Session()
-    session.headers.update(NSE_HEADERS)
-    try:
-        session.get(NSE_HOME, timeout=10)
-        time.sleep(0.4)
-    except Exception:
-        pass
-    return session
-
-
 def fetch_insider_trading(watchlist_symbols: list = None) -> list:
     """
     Fetches insider transactions from NSE for the last 7 days,
     filtered to watchlist NSE symbols and promoter/director buy/sell only.
     """
     symbol_set = {s.upper() for s in watchlist_symbols} if watchlist_symbols else None
-    session    = _nse_session()
     results    = []
     seen       = set()
 
@@ -67,13 +47,13 @@ def fetch_insider_trading(watchlist_symbols: list = None) -> list:
     week_ago  = (datetime.today() - timedelta(days=7)).strftime("%d-%m-%Y")
 
     try:
-        resp = session.get(
+        resp = nse_get(
             "https://www.nseindia.com/api/corporates-pit",
             params={"index": "equities", "from_date": week_ago, "to_date": today},
-            timeout=15,
+            timeout=15, label="Insider",
         )
-        if resp.status_code != 200:
-            print(f"  [Insider] HTTP {resp.status_code}")
+        if resp is None:
+            print("  [Insider] fetch failed (direct + Tor)")
             return []
 
         rows = resp.json().get("data", [])

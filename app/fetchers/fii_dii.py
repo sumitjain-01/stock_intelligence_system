@@ -15,17 +15,9 @@ Why it matters:
 
 import os
 import json
-import time
-import requests
 from datetime import datetime, timezone, timedelta
 
-NSE_HOME = "https://www.nseindia.com"
-NSE_HEADERS = {
-    "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept":          "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer":         "https://www.nseindia.com/",
-}
+from app.fetchers.nse_session import nse_get
 
 FII_DII_SENT_FILE = "data/fii_dii_sent.json"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -72,20 +64,13 @@ def fetch_fii_dii_data() -> dict:
     Returns today's FII and DII net equity flows in Crores.
     Returns empty dict on failure.
     """
-    session = requests.Session()
-    session.headers.update(NSE_HEADERS)
-
     try:
-        # NSE requires cookie handshake
-        session.get(NSE_HOME, timeout=10)
-        time.sleep(0.4)
-
-        resp = session.get(
+        resp = nse_get(
             "https://www.nseindia.com/api/fiidiiTradeReact",
-            timeout=15,
+            timeout=15, label="FII/DII",
         )
-        if resp.status_code != 200:
-            print(f"  [FII/DII] HTTP {resp.status_code}")
+        if resp is None:
+            print("  [FII/DII] fetch failed (direct + Tor)")
             return {}
 
         rows = resp.json()

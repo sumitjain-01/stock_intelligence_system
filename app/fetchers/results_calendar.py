@@ -23,7 +23,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 
-from app.fetchers.nse_filings import _new_session
+from app.fetchers.nse_session import nse_get
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CACHE_FILE = os.path.join(os.path.dirname(__file__), "..", "..", "data", "results_calendar.json")
@@ -55,14 +55,13 @@ def fetch_results_calendar(force: bool = False) -> dict:
         return {**cache, "live": True, "error": ""}
     now = datetime.now(IST)
     try:
-        s = _new_session()
-        r = s.get(URL, timeout=30, params={
+        r = nse_get(URL, params={
             "index": "equities",
             "from_date": (now - timedelta(days=LOOKBACK_DAYS)).strftime("%d-%m-%Y"),
             "to_date": (now + timedelta(days=AHEAD_DAYS)).strftime("%d-%m-%Y"),
-        }, headers={"Referer": "https://www.nseindia.com/companies-listing/corporate-filings-event-calendar"})
-        if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code}")
+        }, timeout=30, label="Results Calendar")
+        if r is None:
+            raise RuntimeError("all attempts failed (direct + Tor)")
         rows = r.json()
         if not isinstance(rows, list):
             raise RuntimeError(f"unexpected response ({type(rows).__name__})")

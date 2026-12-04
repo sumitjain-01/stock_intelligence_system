@@ -28,6 +28,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from app.telegram.bot_sender import send_india
+from app.fetchers.nse_session import nse_get
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
@@ -36,12 +37,6 @@ PENDING = DATA_DIR / "pending_dividends.json"
 
 NSE_BASE = "https://www.nseindia.com"
 NSE_CA_URL = NSE_BASE + "/api/corporates-corporateActions"
-NSE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                  "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-}
 DIVIDEND_KEYWORDS = ("dividend", "record date", "book closure")
 
 EXTRACT_PROMPT = """You read stock alerts from Indian companies and extract DECLARED dividends.
@@ -99,17 +94,14 @@ def _watchlist() -> dict:
 
 
 def _fetch_nse(symbols: set) -> list:
-    s = requests.Session()
-    s.headers.update(NSE_HEADERS)
-    s.get(NSE_BASE, timeout=10)
     now = datetime.now(IST)
-    r = s.get(NSE_CA_URL, timeout=20, params={
+    r = nse_get(NSE_CA_URL, params={
         "index": "equities",
         "from_date": (now - timedelta(days=30)).strftime("%d-%m-%Y"),
         "to_date": (now + timedelta(days=90)).strftime("%d-%m-%Y"),
-    })
-    if r.status_code != 200:
-        raise RuntimeError(f"NSE corporate actions HTTP {r.status_code}")
+    }, timeout=20, label="Dividend NSE")
+    if r is None:
+        raise RuntimeError("NSE corporate actions failed (direct + Tor)")
     out = []
     for d in r.json() if isinstance(r.json(), list) else []:
         sym, subj = str(d.get("symbol", "")).strip(), str(d.get("subject", ""))
