@@ -1,123 +1,123 @@
 """
 nse_session.py
 --------------
-Shared NSE session with cookie warmup and Tor SOCKS5 fallback.
+Shared NSE session with Chrome TLS impersonation and cookie warmup.
 
-NSE requires valid browser cookies — requests without them get HTTP 403.
-This module:
-  1. Visits the NSE homepage to obtain session cookies before any API call
-  2. If the direct request still gets 403 (IP block), retries through Tor
+NSE sits behind Akamai CDN which blocks non-browser TLS fingerprints
+(Python requests, standard curl) with HTTP 403. curl_cffi impersonates
+Chrome's TLS stack so Akamai lets us through.
 
-Tor is already running on the server (port 9050) for Telegram delivery.
+Flow: visit NSE homepage (get cookies) → API call with those cookies.
+If curl_cffi is unavailable, falls back to plain requests (works when
+NSE isn't actively blocking the IP).
 """
 
 import time
 import random
-import requests
 
 NSE_HOME = "https://www.nseindia.com"
 
-_USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-]
-
-_ACCEPT_LANGUAGES = [
-    "en-US,en;q=0.9",
-    "en-IN,en;q=0.9",
-    "en-GB,en;q=0.9",
-    "en-US,en;q=0.9,hi;q=0.8",
-]
-
-_TOR_PROXY = {"http": "socks5h://127.0.0.1:9050", "https": "socks5h://127.0.0.1:9050"}
-
 _SESSION_TTL = 240
+_cookies = None
+_cookies_ts = 0.0
 
-_direct = None
-_direct_ts = 0.0
-_tor = None
-_tor_ts = 0.0
-
-
-def _headers() -> dict:
-    return {
-        "User-Agent": random.choice(_USER_AGENTS),
-        "Accept": "application/json, text/plain, */*",
-        "Accept-Language": random.choice(_ACCEPT_LANGUAGES),
-        "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
-    }
+try:
+    from curl_cffi import requests as _cffi
+    _HAS_CFFI = True
+except ImportError:
+    _HAS_CFFI = False
+    import requests as _fallback
 
 
-def _warm(session: requests.Session, tag: str) -> bool:
+def _warm_cookies(force: bool = False):
+    global _cookies, _cookies_ts
+    if not force and _cookies and (time.time() - _cookies_ts) < _SESSION_TTL:
+        return
     try:
-        r = session.get(NSE_HOME, timeout=15)
-        ok = r.status_code == 200
-        if not ok:
-            print(f"[NSE session] {tag} warmup HTTP {r.status_code}")
-        return ok
+        if _HAS_CFFI:
+            r = _cffi.get(NSE_HOME, impersonate="chrome", timeout=15)
+        else:
+            import requests
+            r = requests.get(NSE_HOME, headers={"User-Agent": "Mozilla/5.0 Chrome/131.0"}, timeout=15)
+        if r.status_code == 200:
+            _cookies = r.cookies
+            _cookies_ts = time.time()
+        else:
+            print(f"[NSE session] warmup HTTP {r.status_code}")
+            _cookies = None
     except Exception as e:
-        print(f"[NSE session] {tag} warmup failed: {e}")
-        return False
-
-
-def _get_direct(force: bool = False) -> requests.Session:
-    global _direct, _direct_ts
-    if not force and _direct and (time.time() - _direct_ts) < _SESSION_TTL:
-        return _direct
-    s = requests.Session()
-    s.headers.update(_headers())
-    _warm(s, "direct")
+        print(f"[NSE session] warmup failed: {e}")
+        _cookies = None
     time.sleep(random.uniform(0.3, 0.7))
-    _direct, _direct_ts = s, time.time()
-    return s
 
 
-def _get_tor(force: bool = False) -> requests.Session:
-    global _tor, _tor_ts
-    if not force and _tor and (time.time() - _tor_ts) < _SESSION_TTL:
-        return _tor
+def _get_direct(force: bool = False):
+    """Return a warmed session (for results_calendar backward compat)."""
+    _warm_cookies(force=force)
+    if _HAS_CFFI:
+        return None
+    import requests
     s = requests.Session()
-    s.headers.update(_headers())
-    s.proxies.update(_TOR_PROXY)
-    _warm(s, "Tor")
-    time.sleep(random.uniform(0.3, 0.7))
-    _tor, _tor_ts = s, time.time()
+    s.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.nseindia.com/",
+    })
+    if _cookies:
+        s.cookies.update(_cookies)
     return s
 
 
 def nse_get(url: str, params: dict = None, timeout: int = 30,
-            label: str = "NSE") -> requests.Response | None:
+            label: str = "NSE"):
     """
-    GET from an NSE API endpoint.
-    Tries direct first; on 401/403 retries through Tor.
-    Returns the Response on success, None on total failure.
+    GET from an NSE API endpoint using Chrome TLS impersonation.
+    Returns a response object on success, None on failure.
     """
-    global _direct
+    _warm_cookies()
 
-    session = _get_direct()
-    try:
-        r = session.get(url, params=params, timeout=timeout)
-        if r.status_code == 200:
-            return r
-        if r.status_code in (401, 403):
-            print(f"[{label}] HTTP {r.status_code} direct — trying Tor")
-            _direct = None
-        else:
+    if _HAS_CFFI:
+        try:
+            r = _cffi.get(
+                url, params=params, timeout=timeout,
+                impersonate="chrome",
+                cookies=_cookies,
+                headers={"Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements"},
+            )
+            if r.status_code == 200:
+                return r
             print(f"[{label}] HTTP {r.status_code}")
-            return None
-    except Exception as e:
-        print(f"[{label}] direct request failed: {e}")
+            if r.status_code in (401, 403):
+                _warm_cookies(force=True)
+                r = _cffi.get(
+                    url, params=params, timeout=timeout,
+                    impersonate="chrome",
+                    cookies=_cookies,
+                    headers={"Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements"},
+                )
+                if r.status_code == 200:
+                    print(f"[{label}] retry after re-warm succeeded")
+                    return r
+                print(f"[{label}] retry HTTP {r.status_code}")
+        except Exception as e:
+            print(f"[{label}] curl_cffi error: {e}")
+        return None
 
+    # Fallback: plain requests (works when IP isn't blocked)
+    import requests
     try:
-        tor_session = _get_tor(force=True)
-        r = tor_session.get(url, params=params, timeout=timeout + 15)
+        s = requests.Session()
+        s.headers.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "application/json, text/plain, */*",
+            "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
+        })
+        if _cookies:
+            s.cookies.update(_cookies)
+        r = s.get(url, params=params, timeout=timeout)
         if r.status_code == 200:
-            print(f"[{label}] Tor fallback succeeded")
             return r
-        print(f"[{label}] Tor HTTP {r.status_code}")
+        print(f"[{label}] HTTP {r.status_code} (requests fallback)")
     except Exception as e:
-        print(f"[{label}] Tor fallback failed: {e}")
-
+        print(f"[{label}] requests fallback error: {e}")
     return None
