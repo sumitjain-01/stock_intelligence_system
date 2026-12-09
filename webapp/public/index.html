@@ -612,12 +612,27 @@ async function loadHeat(){
   $('#hmlist').replaceChildren(...(d.files.length ? d.files.map(heatCard) : [el('div',{className:'empty',textContent:'No heatmaps saved yet. They appear here after the bot sends one, or generate one above.'})]));
   const running = Object.entries(d.jobs).filter(([,j])=>j.state==='running');
   $$('[data-gen]').forEach(b=>b.disabled = !!d.jobs[b.dataset.gen] && d.jobs[b.dataset.gen].state==='running');
-  $('#gen-status').textContent = running.length ? `Generating ${running.map(r=>r[0]).join(' & ')}… (about 30 seconds)` :
-    Object.entries(d.jobs).map(([r,j])=>`${r}: ${j.msg}`).join(' · ');
+  const statusParts = [];
+  Object.entries(d.jobs).forEach(([r,j])=>{
+    statusParts.push(`${r}: ${j.msg}`);
+  });
+  $('#gen-status').replaceChildren();
+  if(running.length){ $('#gen-status').textContent = `Generating ${running.map(r=>r[0]).join(' & ')}… (about 30 seconds)`; }
+  else {
+    const done = Object.entries(d.jobs).filter(([,j])=>j.state==='done' && j.caption);
+    if(done.length){
+      done.forEach(([r,j])=>{
+        const cb = el('button',{className:'btn',textContent:`Copy ${r} message`});
+        cb.onclick = ()=>copyCaption(j.caption);
+        $('#gen-status').append(cb, ' ');
+      });
+    } else { $('#gen-status').textContent = statusParts.join(' · '); }
+  }
   clearTimeout(poll); if(running.length) poll=setTimeout(loadHeat,3000);
 }
 $$('[data-gen]').forEach(b=>b.onclick=async()=>{ b.disabled=true; const r=await api('/api/heatmaps/generate',{region:b.dataset.gen}); toast(r.msg,!r.ok); loadHeat(); });
 loaders.heatmaps = loadHeat;
+function copyCaption(text){ navigator.clipboard.writeText(text.replace(/\*/g,'')).then(()=>toast('Message copied!')).catch(()=>toast('Copy failed',true)); }
 $('#zoom').onclick = () => $('#zoom').close();
 
 

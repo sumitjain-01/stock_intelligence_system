@@ -445,10 +445,25 @@ def _generate(region: str):
         img, priced = build_heatmap(region)
         msg = "Heatmap ready." if img else f"Only {len(priced)} prices came back — try again later."
         state = "done" if img else "error"
+        caption = ""
+        if img:
+            up = sum(1 for s in priced if s["pct"] > 0.1)
+            dn = sum(1 for s in priced if s["pct"] < -0.1)
+            flat = len(priced) - up - dn
+            now = datetime.now(IST)
+            label = "Sambhavna Portfolio Heatmap" if region == "india" else "Global Portfolio Heatmap"
+            flag = "\U0001f1ee\U0001f1f3" if region == "india" else "\U0001f30d"
+            caption = (
+                f"{flag} *{label}*\n\n"
+                f"{now.strftime('%-d %b %Y')}\n\n"
+                f"\U0001f7e2 {up} advancing\n\n"
+                f"\U0001f534 {dn} declining\n\n"
+                f"⚪ {flat} flat"
+            )
     except Exception as e:
-        state, msg = "error", f"Failed: {type(e).__name__}: {e}"
+        state, msg, caption = "error", f"Failed: {type(e).__name__}: {e}", ""
     with _jobs_lock:
-        _jobs[region] = {"state": state, "msg": msg}
+        _jobs[region] = {"state": state, "msg": msg, "caption": caption}
 
 
 class Handler(BaseHTTPRequestHandler):
