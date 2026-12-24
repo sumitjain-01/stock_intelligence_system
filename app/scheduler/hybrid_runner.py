@@ -239,10 +239,17 @@ def _indian_market_open() -> bool:
     return after_open and before_close
 
 
+def _is_india_holiday() -> bool:
+    from app.fetchers.heatmap import INDIA_HOLIDAYS
+    return __import__("datetime").datetime.now(_IST).strftime("%Y-%m-%d") in INDIA_HOLIDAYS
+
+
 def _should_run_india(times: dict) -> bool:
     last = times.get("india", 0)
     elapsed = time.time() - last
-    if _indian_market_open():
+    if _is_india_holiday():
+        threshold = _INDIA_EVENING_SECS
+    elif _indian_market_open():
         threshold = _INDIA_FAST_SECS
     elif __import__("datetime").datetime.now(_IST).hour >= _MARKET_CLOSE[0]:
         threshold = _INDIA_EVENING_SECS

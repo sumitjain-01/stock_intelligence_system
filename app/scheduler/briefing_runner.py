@@ -56,6 +56,11 @@ def escape_html(text: str) -> str:
 # ─────────────────────────────────────────────
 
 async def send_indian_eod_briefing():
+    from app.fetchers.heatmap import INDIA_HOLIDAYS
+    from datetime import timezone, timedelta
+    if datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d") in INDIA_HOLIDAYS:
+        print("[India Brief] Market holiday — skipping")
+        return
     print("\n📊 Generating Indian EOD Briefing...")
 
     watchlist_bse_codes = [str(s["BSE Code"]).strip() for s in INDIAN_WATCHLIST]
