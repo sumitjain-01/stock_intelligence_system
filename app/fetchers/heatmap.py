@@ -24,6 +24,13 @@ from PIL import Image, ImageDraw, ImageFont
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+INDIA_HOLIDAYS = {
+    # 2027 BSE/NSE trading holidays (weekday closures only)
+    "2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26",
+    "2027-04-14", "2027-04-15", "2027-04-19", "2027-05-17",
+    "2027-06-16", "2027-10-29",
+}
+
 YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
 YH_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -435,6 +442,9 @@ def generate_and_send_heatmap():
     weekday = now.weekday()
     if weekday >= 5:
         print("[Heatmap] Weekend — skipping")
+        return
+    if now.strftime("%Y-%m-%d") in INDIA_HOLIDAYS:
+        print(f"[Heatmap] Market holiday ({now.strftime('%-d %b %Y')}) — skipping")
         return
 
     print(f"\n{'='*55}")
