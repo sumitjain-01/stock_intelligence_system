@@ -59,3 +59,45 @@ def build(rows, as_on, realised):
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
+
+
+def history(rows):
+    """The daily log as an Excel file, newest day first."""
+    from datetime import datetime
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Font
+
+    cols = [("Date", "date", 13), ("Investment Value", "inv", 18), ("Market Value", "mv", 18), ("Unrealised P&L", "unreal", 17),
+            ("Realised P&L", "real", 17), ("Total P&L", "total", 17), ("Day's change", "change", 16), ("Day's return %", "ret", 14),
+            ("Equity curve", "idx", 13), ("Cash invested", "cash_inv", 17), ("Cash market value", "cash_mv", 18),
+            ("F&O invested", "fno_inv", 16), ("F&O market value", "fno_mv", 18), ("Nifty 50", "nifty", 12), ("Nifty 500", "n500", 12),
+            ("Recorded by", None, 13)]
+    accounts = sorted({a for r in rows for a in r["accounts"] or ()})
+    wb = Workbook(write_only=True)                       # keeps memory low on the 1 GB server
+    ws = wb.create_sheet("Daily log")
+    ws.freeze_panes = "B2"
+    heads = [(h, w) for h, _, w in cols] + [(f"{a} {x}", 18) for a in accounts for x in ("invested", "market value")]
+
+    def cell(v, fmt="General", bold=False):
+        c = WriteOnlyCell(ws, v)
+        c.number_format, c.font = fmt, Font(name="Calibri", size=11, bold=bold)
+        return c
+    for i, (_, w) in enumerate(heads):
+        ws.column_dimensions[chr(65 + i) if i < 26 else "A" + chr(39 + i)].width = w
+    ws.append([cell(h, bold=True) for h, _ in heads])
+    for r in reversed(rows):
+        line = []
+        for _, k, _ in cols:
+            if k == "date":
+                line.append(cell(datetime.strptime(r["date"], "%Y-%m-%d"), "dd-mmm-yyyy"))
+            elif k is None:
+                line.append(cell("MIS desk" if r["src"] == "desk" else "MTM Sheet"))
+            else:
+                v = r[k] * 100 if k == "ret" and r[k] is not None else r[k]
+                line.append(cell(v, DEC if k in ("ret", "idx", "nifty", "n500") else INT))
+        line += [cell(v, INT) for a in accounts for v in ((r["accounts"] or {}).get(a) or (None, None))]
+        ws.append(line)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()

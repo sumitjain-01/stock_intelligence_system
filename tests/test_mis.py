@@ -7,7 +7,7 @@ import unittest
 
 os.environ["MIS_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
-from mis import api, db, ledger, users  # noqa: E402
+from mis import api, db, history, import_history, ledger, users  # noqa: E402
 
 PW = "test-password-1"
 
@@ -15,6 +15,85 @@ PW = "test-password-1"
 def e(i, kind, date, qty=None, price=0, price2=None, scrip="AAA", account="RID", typ="Cash", account2=None, type2=None):
     return dict(id=i, kind=kind, date=date, qty=qty, price=price, price2=price2, scrip=scrip, account=account, type=typ,
                 account2=account2, type2=type2)
+
+
+class History(unittest.TestCase):
+    def setUp(self):
+        self.old, db.PATH = db.PATH, os.path.join(tempfile.mkdtemp(), "h.db")
+        with db.connect(write=True) as con:
+            con.execute("INSERT INTO settings VALUES('start_date','2026-12-29')")
+            con.execute("INSERT INTO settings VALUES('excel_realised','1000')")
+            con.execute("INSERT INTO stocks(scrip,price) VALUES('AAA',5),('BBB',7)")
+            self.add(con, "OPEN", "2026-12-29", 100, 10, 10)
+            history.save_closes(con, "^NSEI", {"2026-12-29": 100, "2026-12-30": 101, "2026-12-31": 102})
+            history.save_closes(con, "AAA", {"2026-12-29": 11, "2026-12-30": 12})
+
+    def tearDown(self):
+        db.PATH = self.old
+
+    def add(self, con, kind, date, qty, price, price2=None, scrip="AAA"):
+        con.execute("INSERT INTO entries(kind,date,scrip,account,type,qty,price,price2,by_user,at) VALUES(?,?,?,'RID','Cash',?,?,?,'t','')",
+                    (kind, date, scrip, qty, price, price2))
+
+    def rows(self, con):
+        history.rebuild(con)
+        return history.series(con)
+
+    def test_days_follow_the_entries(self):
+        with db.connect(write=True) as con:
+            r = self.rows(con)
+            self.assertEqual([x["mv"] for x in r], [1100, 1200, 1200])       # no close on the last day: the one before is used
+            self.assertEqual([x["total"] for x in r], [1100, 1200, 1200])
+            self.assertAlmostEqual(r[1]["ret"], 100 / 1100)
+            self.add(con, "BUY", "2026-12-30", 100, 12)                      # money added is not a gain
+            r = self.rows(con)
+            self.assertEqual((r[1]["inv"], r[1]["mv"], r[1]["change"]), (2200, 2400, 100))
+            self.assertAlmostEqual(r[1]["ret"], 100 / 2300)
+            self.add(con, "SELL", "2026-12-31", 200, 12)                     # an exit moves P&L from unrealised to realised
+            r = self.rows(con)
+            self.assertEqual((r[2]["mv"], r[2]["real"], r[2]["change"]), (0, 1200, 0))
+            self.assertEqual(r[1]["accounts"], {"RID": [2200, 2400]})
+            self.assertEqual(history.years(con, r)[0]["change"], 1200)
+
+    def test_past_days_are_kept_and_corrected(self):
+        t = {"2022-03-30": (100, 110, 0), "2022-03-31": (100, 120, 5), "2022-04-01": (200, 190, 30), "2022-04-02": (200, 190, 30),
+             "2022-04-04": (200, 195, 30), "2022-04-05": (150, 150, 30), "2022-04-06": (150, 151, 50)}
+        exits = [("2022-03-29", 25), ("2022-03-31", 5), ("2022-04-05", 20)]
+        rows, frozen = import_history.build(t, {"2022-04-07": (150, 151, (1, 1, 149, 150)), "2022-04-08": (150, 160, (None,) * 4)}, exits,
+                                            set(t) - {"2022-04-02"} | {"2022-04-07", "2022-04-08"}, "2026-12-29")
+        self.assertEqual([(r[0][5:], r[3]) for r in rows], [("03-30", 25), ("03-31", 30), ("04-01", 30), ("04-04", 30), ("04-05", 50),
+                                                           ("04-06", 50), ("04-08", 50)])
+        self.assertEqual((frozen, [r[0] for r in rows if r[-1]]), (["2022-04-07"], ["2022-04-01"]))
+        with db.connect(write=True) as con:
+            con.execute("INSERT INTO daily(date,inv,mv,realised,src) VALUES('2022-04-08',150,160,50,'excel')")
+            self.assertEqual([x["src"] for x in self.rows(con)], ["excel", "desk", "desk", "desk"])
+
+    def test_official_prices_win(self):
+        real = history.fetch, history.official
+        history.fetch = lambda s, since: {"2026-12-29": 11, "2026-12-30": 12.5}
+        history.official = lambda d: {**{f"X{i}": 1 for i in range(1000)}, "AAA": 12.75} if d == "2026-12-30" else {}
+        try:
+            with db.connect(write=True) as con:
+                con.execute("INSERT INTO settings VALUES('closes_official','2026-12-29')")
+            history.check()
+            history._tried = 0
+            history.check()                                                  # Yahoo again: must not replace NSE's price
+        finally:
+            history.fetch, history.official = real
+        with db.connect() as con:
+            self.assertEqual(con.execute("SELECT close FROM closes WHERE scrip='AAA' AND date='2026-12-30'").fetchone()[0], 12.75)
+            self.assertEqual((db.setting(con, "closes_official"), db.setting(con, "history_problem")), ("2026-12-30", ""))
+            self.assertEqual(con.execute("SELECT mv FROM daily WHERE date='2026-12-30'").fetchone()[0], 1275)
+
+    def test_check_times(self):
+        from datetime import datetime
+        def due(now, checked):
+            return history._due(datetime.strptime(now, "%Y-%m-%d %H:%M"), checked)
+        self.assertTrue(due("2026-12-31 16:01", "2026-12-31 15:00:00"))
+        self.assertFalse(due("2026-12-31 18:00", "2026-12-31 16:02:00"))
+        self.assertTrue(due("2026-12-31 20:05", "2026-12-31 16:02:00"))
+        self.assertFalse(due("2027-01-03 12:00", "2027-01-01 20:02:00"))     # nothing new at the weekend
+        self.assertTrue(due("2027-01-02 12:00", "2026-12-31 20:02:00"))
 
 
 class Maths(unittest.TestCase):

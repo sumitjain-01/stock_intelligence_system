@@ -708,6 +708,7 @@ if __name__ == "__main__":
     if ALLOWED_ORIGINS and len(PASSWORD) < 16:
         sys.exit("DASHBOARD_PASSWORD must be at least 16 characters when the API is reachable from other sites.")
     print(f"Dashboard on http://{HOST}:{PORT}  (auth {'on' if PASSWORD else 'off'})", flush=True)
-    from mis import auto_dividends
+    from mis import auto_dividends, history
     auto_dividends.start()
+    history.start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

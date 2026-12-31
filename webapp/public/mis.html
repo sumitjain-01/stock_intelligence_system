@@ -108,6 +108,12 @@ dialog.small{width:min(460px,94vw)}#edit-form .fields,#div-form .fields{margin-b
 @media(max-width:860px){.stats,#dividends .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:12px}.stat b{font-size:16px}}
 .sheet tfoot tr+tr td{border-top:1px solid #555}
 .stats.six{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:860px){.stats.six{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.chart{--c1:#257de0;--c2:#f47230;--c3:#00b894;background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:14px 16px 10px;margin-bottom:16px;position:relative}.chart:empty{display:none}
+.chart h2{margin:0}.chart p{margin:2px 0 6px;font-size:13px;color:var(--mute)}.chart svg{display:block;width:100%;touch-action:pan-y;outline-offset:4px}.chart text{font:12px var(--sans);fill:var(--mute)}.chart text.end{fill:var(--ink);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;margin-bottom:4px}.legend i,.tip i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.tip{position:absolute;pointer-events:none;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.14);white-space:nowrap;z-index:2}.tip div{display:flex;justify-content:space-between;gap:14px}.tip b{font-family:var(--mono)}
+@media screen{@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .chart{--c1:#338ced;--c2:#e76624;--c3:#00a888}}:root[data-theme=dark] .chart{--c1:#338ced;--c2:#e76624;--c3:#00a888}}
+#pf-months td,#pf-months th{padding-left:8px;padding-right:8px}#pf-notes{padding-left:18px}
 .bar{gap:16px}nav{gap:2px;flex-wrap:wrap}nav button{padding:8px 9px;font-size:14px}@media(max-width:860px){nav{flex-wrap:nowrap}}
 </style>
 </head>
@@ -116,7 +122,7 @@ dialog.small{width:min(460px,94vw)}#edit-form .fields,#div-form .fields{margin-b
   <div class="brand">Sambhavna <span>MIS Desk</span></div>
   <nav aria-label="Sections">
     <button data-tab="trade" data-role="admin editor">Add trade</button><button data-tab="stock">Stock search</button><button data-tab="accounts">Account sheets</button>
-    <button data-tab="master">Master sheet</button><button data-tab="averaging">Averaging</button><button data-tab="exits">Exits</button><button data-tab="dividends">Dividends</button><button data-tab="daily">Daily sheet</button>
+    <button data-tab="master">Master sheet</button><button data-tab="averaging">Averaging</button><button data-tab="exits">Exits</button><button data-tab="dividends">Dividends</button><button data-tab="performance">Performance</button><button data-tab="daily">Daily sheet</button>
     <button data-tab="people" data-role="admin">Users</button>
   </nav>
   <div class="right"><a href="/">News desk</a><span id="who"></span><button class="btn small" id="pw">Password</button><button class="btn small" id="out">Sign out</button></div>
@@ -206,6 +212,23 @@ dialog.small{width:min(460px,94vw)}#edit-form .fields,#div-form .fields{margin-b
   <div class="tools"><input type="search" id="dv-q" placeholder="Search stock, account or type" aria-label="Search stock, account or type"><span id="dv-count" class="tally" style="margin:0"></span></div>
   <div class="tw" id="dv-table"></div>
   <h2>By stock</h2><div class="tw" id="dv-stock"></div>
+</section>
+
+<section id="performance" hidden>
+  <div class="headrow"><div><h1>Performance</h1><p class="sub">Your portfolio day by day since March 2020. The desk adds each trading day on its own after the market closes.</p></div><button class="btn" id="pf-xlsx" style="margin-bottom:14px">Download daily log</button></div>
+  <div class="headrow" style="align-items:center"><div class="seg" id="pf-range" role="group" aria-label="Period"></div><div class="pricebar" id="pf-check" style="margin-bottom:16px"></div></div>
+  <div class="stats six" id="pf-stats"></div>
+  <div class="chart" id="ch-eq"></div>
+  <div class="chart" id="ch-pl"></div>
+  <div class="chart" id="ch-val"></div>
+  <div class="chart" id="ch-dd"></div>
+  <div class="chart" id="ch-cf"></div>
+  <ul class="tally" id="pf-notes"></ul>
+  <h2>Year by year</h2><div class="tw" id="pf-years"></div>
+  <p class="tally">Return ignores money added or taken out, so it can be positive in a year when the P&amp;L in rupees is negative. That happens when the gains came on a small portfolio and the losses on a bigger one. Dividends are not included in the P&amp;L or the return.</p>
+  <h2>Month by month return (%)</h2><div class="tw" id="pf-months"></div>
+  <h2>Daily log</h2><div class="tw" id="pf-log"></div>
+  <div class="actions"><button class="btn" id="pf-more">Show all days in this period</button></div>
 </section>
 
 <section id="daily" hidden>

@@ -9,7 +9,7 @@ import re
 import time
 from datetime import datetime
 
-from mis import auto_dividends, db, ledger, prices, users
+from mis import auto_dividends, db, history, ledger, prices, users
 
 TAGS = ("LAS", "Only Cash", "MTF", "Collateral")
 SCRIP = re.compile(r"[A-Z0-9][A-Z0-9&.-]{0,19}")
@@ -393,6 +393,11 @@ def _route(con, me, method, path, b, token):
         if path == "dividend_events":
             return 200, {"events": db.rows(con, "SELECT * FROM dividend_events ORDER BY ex_date"),
                          "checked": db.setting(con, "dividends_checked", ""), "problem": db.setting(con, "dividends_problem", "")}
+        if path == "history":
+            return 200, history.report(con)
+        if path == "history.xlsx":
+            from mis import sheet
+            return 200, sheet.history(history.series(con))
         if path == "daily.xlsx":
             from mis import sheet
             stocks, _, _, exits, combined = _views(con)
@@ -416,6 +421,8 @@ def _route(con, me, method, path, b, token):
             need("admin", "editor")
             out = {"entry": _save, "edit": _edit, "delete": _delete, "stock": _stock, "dividend": _add_dividend}[path](con, me, b)
             auto_dividends.sync(con)                    # a new or corrected trade can change who was due a dividend
+            if path in ("entry", "edit", "delete"):
+                history.rebuild(con)                    # and the value of the days since then
             return 200, out
         if path == "user_add":
             need("admin")

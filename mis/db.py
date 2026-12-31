@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS dividends(
 CREATE TABLE IF NOT EXISTS dividend_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, scrip TEXT NOT NULL, ex_date TEXT NOT NULL, record_date TEXT NOT NULL, dps REAL,
   subject TEXT NOT NULL, seen TEXT NOT NULL, UNIQUE(scrip, ex_date));     -- dps NULL = amount not clear from NSE
+CREATE TABLE IF NOT EXISTS closes(scrip TEXT NOT NULL, date TEXT NOT NULL, close REAL NOT NULL, PRIMARY KEY(scrip, date));
+CREATE TABLE IF NOT EXISTS daily(
+  date TEXT PRIMARY KEY, inv REAL NOT NULL, mv REAL NOT NULL, realised REAL NOT NULL, cash_inv REAL, cash_mv REAL,
+  fno_inv REAL, fno_mv REAL, accounts TEXT, skip INTEGER NOT NULL DEFAULT 0, src TEXT NOT NULL);      -- see mis/history.py
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user TEXT NOT NULL,
   action TEXT NOT NULL, detail TEXT NOT NULL);
 """
@@ -73,7 +77,7 @@ def connect(write=False):
     con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA foreign_keys=ON")
-        if not con.execute("SELECT 1 FROM sqlite_master WHERE name='dividend_events'").fetchone():
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name='daily'").fetchone():
             con.executescript(SCHEMA)
             if "event" not in {r["name"] for r in con.execute("PRAGMA table_info(dividends)")}:       # made before 2026-12-31 evening
                 for col in ("event INTEGER", "slot TEXT", "hand INTEGER NOT NULL DEFAULT 0"):

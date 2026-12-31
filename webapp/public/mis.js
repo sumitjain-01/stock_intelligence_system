@@ -28,7 +28,7 @@ async function call(path,body){
 const can=()=>me&&me.role!=='viewer';
 
 /* sign in */
-function signedOut(){setToken('');S=me=past=pastAvg=divs=divYear=divEv=null;$('#app').hidden=true;$$('dialog[open]').forEach(d=>d.id!=='login'&&d.close());$$('#h-body,#s-body,#s-hits,#e-fields,.tw,.sheet,.stats').forEach(x=>x.innerHTML='');pic=null;$('#pic-img').removeAttribute('src');$('#who').textContent='';if(!$('#login').open)$('#login').showModal();}
+function signedOut(){setToken('');S=me=past=pastAvg=divs=divYear=divEv=hist=null;$('#app').hidden=true;$$('dialog[open]').forEach(d=>d.id!=='login'&&d.close());$$('#h-body,#s-body,#s-hits,#e-fields,.tw,.sheet,.stats,.chart,#pf-notes').forEach(x=>x.innerHTML='');pic=null;$('#pic-img').removeAttribute('src');$('#who').textContent='';if(!$('#login').open)$('#login').showModal();}
 $('#login').addEventListener('cancel',e=>e.preventDefault());
 $('#login-form').onsubmit=async e=>{
   e.preventDefault();$('#li-err').textContent='';
@@ -67,7 +67,7 @@ async function refreshPrices(quiet){
 }
 function renderPrices(){
   const p=S.prices,bad=p.failed.length?` No new price for ${p.failed.length} stock${p.failed.length>1?'s':''}: ${esc(p.failed.slice(0,5).join(', '))}${p.failed.length>5?'…':''}.`:'';
-  $$('.pricebar:not(#p-count):not(#dv-check)').forEach(x=>x.innerHTML=`<span>${p.running?'Getting live prices…':p.newest?`Prices: ${day(p.newest)}${p.newest.length>10?', '+p.newest.slice(11):''}.`:''}${bad}</span><button class="btn small" data-prices ${p.running?'disabled':''}>Refresh prices</button>`);
+  $$('.pricebar:not(#p-count):not(#dv-check):not(#pf-check)').forEach(x=>x.innerHTML=`<span>${p.running?'Getting live prices…':p.newest?`Prices: ${day(p.newest)}${p.newest.length>10?', '+p.newest.slice(11):''}.`:''}${bad}</span><button class="btn small" data-prices ${p.running?'disabled':''}>Refresh prices</button>`);
 }
 
 /* sheets */
@@ -278,7 +278,7 @@ $('#edit-form').onsubmit=async e=>{
   // send a number only if it was really changed, so rounding on screen never alters the saved value
   $$('#e-fields [name]').forEach(i=>{if(i.value!==i.defaultValue||i.tagName==='SELECT')b[i.name]=i.value;});
   try{const m=await call('edit',b);if(what==='exit')past=null;if(what==='average')pastAvg=null;if(what==='dividend')divs=null;
-    divs=null;$('#edit').close();await load();reshow();if(curTab==='exits')renderPast();toast(m.msg);}
+    divs=hist=null;$('#edit').close();await load();reshow();if(curTab==='exits')renderPast();toast(m.msg);}
   catch(x){$('#e-err').textContent=x.message;}
 };
 
@@ -338,7 +338,7 @@ $('#form').onsubmit=async e=>{
   e.preventDefault();const b=draft(),btn=$('#save');
   if(!ready(b))return toast('Please fill in every box first.',true);
   btn.disabled=true;
-  try{const r=await call('entry',b);divs=null;['#f-qty','#f-price','#f-price2','#f-charges','#f-scrip','#f-name','#f-target','#f-ind'].forEach(i=>$(i).value='');await load();fields();preview();toast(r.msg);}
+  try{const r=await call('entry',b);divs=hist=null;['#f-qty','#f-price','#f-price2','#f-charges','#f-scrip','#f-name','#f-target','#f-ind'].forEach(i=>$(i).value='');await load();fields();preview();toast(r.msg);}
   catch(x){toast(x.message,true);}finally{btn.disabled=false;}
 };
 
@@ -355,10 +355,94 @@ $('#add-user').onsubmit=async e=>{e.preventDefault();
   try{const r=await call('user_add',{name:val('#u-name'),role:val('#u-role'),password:$('#u-pw').value});e.target.reset();toast(r.msg);renderPeople();}catch(x){toast(x.message,true);}};
 $('#u-table').onchange=e=>{const w=e.target.dataset.roleOf;if(w)editUser({name:w,role:e.target.value});};
 
+/* performance: rows come as lists, oldest first (see mis/history.py) */
+let hist=null,histBusy=null,pfRange='All',pfAll=false;
+const cr=(v,d=2)=>(v<0?'-':'')+'₹'+num(Math.abs(v)/1e7,d)+' cr', pct=(v,d=1)=>v==null?'-':(v>0?'+':'')+num(v,d)+'%';
+const ts=d=>Date.parse(d+'T00:00:00Z');
+const ticks=(lo,hi,n=5)=>{const raw=(hi-lo)/n||1,p=10**Math.floor(Math.log10(raw)),s=[1,2,2.5,5,10].find(k=>k*p>=raw)*p,o=[];for(let v=Math.ceil(lo/s)*s;v<=hi+s*1e-6;v+=s)o.push(Math.abs(v)<s*1e-6?0:v);return o;};
+/* one line chart. series: [{name,color,v:[...]}] on the same dates; nulls are skipped; a gap over 20 days is dashed */
+function lineChart(id,title,sub,dates,series,fmt,axis){
+  const box=$(id);series=series.filter(s=>s.v.some(v=>v!=null));
+  const go=Math.max(0,dates.findIndex((_,i)=>series.some(s=>s.v[i]!=null)));dates=dates.slice(go);series=series.map(s=>({...s,v:s.v.slice(go)}));
+  if(dates.length<2||!series.length){box.innerHTML='';return;}
+  box.innerHTML=`<h2>${title}</h2><p>${sub}</p>${series.length>1?`<div class="legend">${series.map(s=>`<span><i style="background:var(--${s.color})"></i>${s.name}</span>`).join('')}</div>`:''}`;
+  const W=Math.max(300,box.clientWidth-34),small=W<560,H=small?210:270,L=small?48:62,R=small?8:104,T=10,B=24,X=dates.map(ts),x0=X[0],x1=X.at(-1);
+  const all=series.flatMap(s=>s.v.filter(v=>v!=null));let lo=Math.min(...all),hi=Math.max(...all);const m=(hi-lo)*.06||1;lo-=m;if(hi!==0)hi+=m;
+  const x=t=>L+(t-x0)/(x1-x0)*(W-L-R),y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+  let g='';
+  ticks(lo,hi).forEach(v=>g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="${v===0?1.5:1}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${axis(v)}</text>`);
+  const span=(x1-x0)/864e5,step=span>1100?12:span>500?6:span>200?2:1,a=new Date(x0);let last=-99;
+  for(let d=new Date(Date.UTC(a.getUTCFullYear(),a.getUTCMonth()+1,1));d<=x1;d.setUTCMonth(d.getUTCMonth()+1)){
+    if(d.getUTCMonth()%step)continue;const px=x(+d);if(px-last<(small?52:64)||px>W-R-14)continue;last=px;
+    g+=`<text x="${px}" y="${H-6}" text-anchor="middle">${step===12?d.getUTCFullYear():d.toLocaleDateString('en-IN',{month:'short',year:'2-digit',timeZone:'UTC'})}</text>`;}
+  const ends=[];
+  series.forEach(s=>{let solid='',dash='',p=-1;
+    s.v.forEach((v,i)=>{if(v==null)return;const at=`${x(X[i]).toFixed(1)} ${y(v).toFixed(1)}`;
+      if(p<0)solid+='M'+at;else if(X[i]-X[p]>20*864e5){dash+=`M${x(X[p]).toFixed(1)} ${y(s.v[p]).toFixed(1)}L${at}`;solid+='M'+at;}else solid+='L'+at;p=i;});
+    g+=`<path d="${solid}" fill="none" stroke="var(--${s.color})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dash?`<path d="${dash}" fill="none" stroke="var(--${s.color})" stroke-width="2" stroke-dasharray="3 5"/>`:''}`;
+    ends.push({s,y:y(s.v[p]),v:s.v[p]});});
+  if(!small){ends.sort((a,b)=>a.y-b.y);ends.forEach((e,i)=>e.t=i?Math.max(e.y,ends[i-1].t+15):e.y);const over=ends.at(-1).t-(H-B);if(over>0)ends.forEach(e=>e.t-=over);
+    ends.forEach(e=>g+=`<circle cx="${W-R}" cy="${e.y}" r="4" fill="var(--${e.s.color})" stroke="var(--s1)" stroke-width="2"/><text class="end" x="${W-R+9}" y="${e.t+4}">${fmt(e.v)}</text>`);}
+  box.insertAdjacentHTML('beforeend',`<svg viewBox="0 0 ${W} ${H}" height="${H}" tabindex="0" role="img" aria-label="${title}. ${ends.map(e=>e.s.name+' '+fmt(e.v)).join(', ')}. The daily log below has every value.">${g}<g class="cross" visibility="hidden"><line y1="${T}" y2="${H-B}" stroke="var(--mute)"/>${series.map(s=>`<circle r="4" fill="var(--${s.color})" stroke="var(--s1)" stroke-width="2"/>`).join('')}</g><rect x="${L}" y="0" width="${W-L-R}" height="${H}" fill="transparent"/></svg><div class="tip" hidden></div>`);
+  const svg=box.querySelector('svg'),cross=svg.querySelector('.cross'),tip=box.querySelector('.tip');let at=dates.length-1;
+  const hide=()=>{cross.setAttribute('visibility','hidden');tip.hidden=true;};
+  const mark=i=>{at=i;const px=x(X[i]);cross.setAttribute('visibility','visible');const l=cross.querySelector('line');l.setAttribute('x1',px);l.setAttribute('x2',px);
+    cross.querySelectorAll('circle').forEach((c,k)=>{const v=series[k].v[i];c.setAttribute('visibility',v==null?'hidden':'inherit');if(v!=null){c.setAttribute('cx',px);c.setAttribute('cy',y(v));}});
+    tip.innerHTML=`${day(dates[i])}${series.map(s=>`<div><span><i style="background:var(--${s.color})"></i>${s.name}</span><b>${s.v[i]==null?'-':fmt(s.v[i])}</b></div>`).join('')}`;tip.hidden=false;
+    const w=tip.offsetWidth,b=box.getBoundingClientRect(),q=svg.getBoundingClientRect(),left=q.left-b.left+px*q.width/W;tip.style.left=Math.max(4,left+14+w>box.clientWidth?left-w-14:left+14)+'px';tip.style.top=q.top-b.top+T+'px';};
+  svg.onpointermove=svg.onpointerdown=e=>{const r=svg.getBoundingClientRect(),t=x0+((e.clientX-r.left)*W/r.width-L)/(W-L-R)*(x1-x0);let a=0,b=X.length-1;while(b-a>1){const k=(a+b)>>1;X[k]<t?a=k:b=k;}mark(t-X[a]<X[b]-t?a:b);};
+  svg.onpointerleave=svg.onblur=hide;
+  svg.onkeydown=e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();mark(Math.min(X.length-1,Math.max(0,at+s)));}};
+}
+async function renderPerf(){
+  try{hist??=await(histBusy??=call('history').finally(()=>histBusy=null));}catch(x){return toast(x.message,true);}
+  if(!S||!hist)return;
+  const K=Object.fromEntries(hist.cols.map((k,i)=>[k,i])),A=hist.rows;
+  $('#pf-check').innerHTML=`<span>${A.length?`Recorded up to ${day(A.at(-1)[0])}.`:'Nothing recorded yet.'} ${esc(hist.problem)}</span>`;
+  $('#pf-notes').innerHTML=hist.notes.map(t=>`<li>${esc(t)}</li>`).join('');
+  if(!A.length)return;
+  const end=A.at(-1)[0],back=m=>{const d=new Date(end+'T00:00:00Z'),k=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-m);d.setUTCDate(Math.min(k,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d.toISOString().slice(0,10);};
+  const from={'6M':back(6),'1Y':back(12),'3Y':back(36),'This FY':`${+end.slice(0,4)-(end.slice(5,7)<'04')}-03-31`,All:'0'}[pfRange];
+  $('#pf-range').innerHTML=['6M','This FY','1Y','3Y','All'].map(k=>`<button type="button" data-r="${k}" aria-pressed="${k===pfRange}">${k}</button>`).join('');
+  // the period starts from the last value on or before its first day
+  let i0=A.findIndex(r=>r[0]>from);i0=Math.max(0,i0-1);
+  const R=A.slice(i0),D=R.map(r=>r[0]),col=k=>R.map(r=>r[K[k]]),f=R[0],l=R.at(-1);
+  const based=k=>{let p=null;const v=col(k).map(z=>p=z??p),b=v.find(z=>z!=null);return v.map(z=>z==null?null:z/b*100);};
+  let pk=0;const dd=A.map(r=>{pk=Math.max(pk,r[K.idx]);return (r[K.idx]/pk-1)*100;}).slice(i0);
+  const eq=based('idx'),n5=based('n500'),nf=based('nifty'),low=dd.indexOf(Math.min(...dd)),days=R.slice(1).filter(r=>r[K.change]!=null),best=days.reduce((a,r)=>r[K.change]>a[K.change]?r:a,days[0]),worst=days.reduce((a,r)=>r[K.change]<a[K.change]?r:a,days[0]);
+  const whole=pfRange==='All',chg=l[K.total]-(whole?0:f[K.total]);
+  $('#pf-stats').innerHTML=[['Total P&L now',cr(l[K.total]),l[K.total],`Realised ${cr(l[K.real])}, unrealised ${cr(l[K.unreal])}`],['P&L in this period',cr(chg),chg,`From ${day(f[0])}`],['Return in this period',pct(eq.at(-1)-100),eq.at(-1)-100,`Nifty 500 ${pct(n5.at(-1)-100)}, Nifty 50 ${pct(nf.at(-1)-100)}`],
+    ['Biggest fall from a peak',pct(dd[low]),dd[low],`Lowest on ${day(D[low])}`],['Best day',cr(best[K.change]),best[K.change],`${day(best[0])}, ${pct(best[K.ret]*100)}`],['Worst day',cr(worst[K.change]),worst[K.change],`${day(worst[0])}, ${pct(worst[K.ret]*100)}`]]
+    .map(x=>`<div class="stat"><small>${esc(x[0])}</small><b class="${cls(x[2])}">${x[1]}</b><em>${esc(x[3])}</em></div>`).join('');
+  const ax=v=>num(v/1e7)+' cr';
+  lineChart('#ch-eq','Equity curve','₹100 at the start of the period, without the effect of money added or taken out. Dividends are not included.',D,[{name:'Portfolio',color:'c1',v:eq},{name:'Nifty 500',color:'c2',v:n5},{name:'Nifty 50',color:'c3',v:nf}],v=>'₹'+num(v,1),v=>num(v));
+  lineChart('#ch-pl','P&amp;L curve','Realised and unrealised P&amp;L since the start.',D,[{name:'Total',color:'c1',v:col('total')},{name:'Realised',color:'c2',v:col('real')},{name:'Unrealised',color:'c3',v:col('unreal')}],v=>cr(v),ax);
+  lineChart('#ch-val','Invested and market value','Cash and F&amp;O together.',D,[{name:'Market value',color:'c1',v:col('mv')},{name:'Invested',color:'c2',v:col('inv')}],v=>cr(v),ax);
+  lineChart('#ch-dd','Fall from the highest point','How far the equity curve was below its earlier peak.',D,[{name:'Below peak',color:'c1',v:dd}],v=>num(v,1)+'%',v=>num(v)+'%');
+  const gap=(a,b)=>R.map(r=>r[K[a]]==null?null:r[K[a]]-r[K[b]]);
+  lineChart('#ch-cf','Unrealised P&amp;L, cash and F&amp;O','The split is on record from September 2025.',D,[{name:'Cash',color:'c1',v:gap('cash_mv','cash_inv')},{name:'F&amp;O',color:'c2',v:gap('fno_mv','fno_inv')}],v=>cr(v),ax);
+  const P=v=>v==null?blank:`<td class="n ${cls(v)}">${pct(v)}</td>`;
+  $('#pf-years').innerHTML=tbl(['Year','>Invested at end','>Market value at end','>P&amp;L in the year (₹)','>Realised in the year (₹)','>Dividends, gross (₹)','>Return','>Nifty 500','>Nifty 50'],
+    hist.years.map(o=>`<tr><td><b>${fyName(o.fy)}</b><br><small>to ${day(o.to)}</small></td>${n(o.inv)}${n(o.mv)}${c(o.change)}${c(o.real)}${n(o.dividends)}${P(o.ret)}${P(o.n500)}${P(o.nifty)}</tr>`));
+  // month by month: last value of the month against the last value before it. A month without any record stays blank
+  const M={},ord=[];A.forEach(r=>{const k=r[0].slice(0,7);if(!(k in M))ord.push(k);M[k]=r[K.idx];});
+  const near=(a,b)=>(+b.slice(0,4)*12+ +b.slice(5))-(+a.slice(0,4)*12+ +a.slice(5))===1,ret={};ord.forEach((k,i)=>{if(i&&near(ord[i-1],k))ret[k]=(M[k]/M[ord[i-1]]-1)*100;});
+  const mm=['04','05','06','07','08','09','10','11','12','01','02','03'],mn=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+  $('#pf-months').innerHTML=tbl(['Year',...mn.map(x=>'>'+x)],hist.years.filter(o=>mm.some(k=>`${o.fy-(k>'03')}-${k}` in ret)).map(o=>`<tr><td>${fyName(o.fy)}</td>${mm.map(k=>{const v=ret[`${o.fy-(k>'03')}-${k}`];return v==null?blank:c(v,1);}).join('')}</tr>`));
+  const L=R.slice(1).reverse(),show=pfAll?L:L.slice(0,30);
+  $('#pf-log').innerHTML=tbl(['Date','>Invested','>Market value','>Unrealised (₹)','>Realised (₹)','>Total P&amp;L (₹)','>Day’s change (₹)','>Day %','>Nifty 50'],show.map(r=>`<tr><td>${day(r[0])}</td>${n(r[K.inv])}${n(r[K.mv])}${c(r[K.unreal])}${c(r[K.real])}${c(r[K.total])}${r[K.change]==null?blank+blank:c(r[K.change])+c(r[K.ret]*100,2)}${opt(r[K.nifty],2)}</tr>`));
+  $('#pf-more').hidden=show.length===L.length;$('#pf-more').textContent=`Show all ${num(L.length)} days in this period`;
+}
+$('#pf-range').onclick=e=>{if(e.target.dataset.r){pfRange=e.target.dataset.r;pfAll=false;renderPerf();}};
+$('#pf-more').onclick=()=>{pfAll=true;renderPerf();};
+$('#pf-xlsx').onclick=()=>saveXlsx('history.xlsx',`Portfolio daily log ${S.today}.xlsx`);
+let rz,rw=window.innerWidth;window.addEventListener('resize',()=>{if(window.innerWidth===rw)return;rw=window.innerWidth;clearTimeout(rz);rz=setTimeout(()=>curTab==='performance'&&renderPerf(),150);});
+
 /* page */
-function render(){renderPrices();renderTrade();renderAcc();renderMaster();renderExits();renderDaily();if(curTab==='averaging')renderAveraging();if(curTab==='dividends')renderDividends();}
+async function saveXlsx(path,name){try{const u=URL.createObjectURL(await call(path)),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);}catch(x){toast(x.message,true);}}
+function render(){renderPrices();renderTrade();renderAcc();renderMaster();renderExits();renderDaily();if(curTab==='averaging')renderAveraging();if(curTab==='dividends')renderDividends();if(curTab==='performance'&&!hist)renderPerf();}
 function show(t){curTab=t;$$('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t));$$('main section').forEach(s=>s.hidden=s.id!==t);
-  window.history.replaceState(null,'','#'+t);window.scrollTo(0,0);if(t==='exits')renderPast();if(t==='averaging')renderAveraging();if(t==='dividends')renderDividends();if(t==='stock'){reshow();$('#s-q').focus();}if(t==='people')renderPeople();}
+  window.history.replaceState(null,'','#'+t);window.scrollTo(0,0);if(t==='exits')renderPast();if(t==='averaging')renderAveraging();if(t==='dividends')renderDividends();if(t==='performance'){hist=null;renderPerf();}if(t==='stock'){reshow();$('#s-q').focus();}if(t==='people')renderPeople();}
 $$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
 $('#kinds').onclick=e=>e.target.dataset.k&&setKind(e.target.dataset.k);
 $('#accs').onclick=e=>{if(e.target.dataset.a){curAcc=e.target.dataset.a;renderAcc();}};
@@ -420,7 +504,7 @@ $('#send-form').onsubmit=async e=>{
 $('#pic-copy').onclick=async()=>{try{await navigator.clipboard.write([new ClipboardItem({'image/png':pic})]);$('#pic-dlg').close();toast('Picture copied. Paste it in the WhatsApp chat.');}catch(x){toast('This browser did not allow copying. Use Save picture.',true);}};
 $('#pic-save').onclick=()=>{const a=document.createElement('a');a.href=$('#pic-img').src;a.download=picName();a.click();};
 $('#pic-share').onclick=()=>navigator.share({files:[new File([pic],picName(),{type:'image/png'})]}).catch(x=>{if(x.name!=='AbortError')toast('Could not share. Use Save picture.',true);});
-$('#xlsx').onclick=async()=>{try{const u=URL.createObjectURL(await call('daily.xlsx')),a=document.createElement('a');a.href=u;a.download=`Portfolio ${(S.prices.newest||S.today).slice(0,10)}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);}catch(x){toast(x.message,true);}};
+$('#xlsx').onclick=()=>saveXlsx('daily.xlsx',`Portfolio ${(S.prices.newest||S.today).slice(0,10)}.xlsx`);
 document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-h],[data-edit],[data-pick],[data-del],[data-prices],[data-close],[data-block]');if(!t)return;
   if(t.dataset.h)showStock(t.dataset.h);
@@ -432,7 +516,7 @@ document.addEventListener('click',async e=>{
   else if(t.dataset.del){
     const [what,id]=t.dataset.del.split(':'),dv=what==='dividend',x=(dv?divs:S.entries).find(y=>y.id===+id);
     if(!confirm(dv?`Delete this dividend?\n${x.scrip}, ${x.account}: ${num(x.qty)} shares, ${rs(x.gross)}`:`Delete this entry?\n${NAME[x.kind]}, ${x.scrip}, ${x.account}: ${desc(x)}`))return;
-    try{const r=await call('delete',{what,id:x.id});divs=null;await load();reshow();toast(r.msg);}catch(y){toast(y.message,true);}
+    try{const r=await call('delete',{what,id:x.id});divs=hist=null;await load();reshow();toast(r.msg);}catch(y){toast(y.message,true);}
   }
 });
 TOKEN?start():signedOut();
