@@ -40,7 +40,8 @@ DATA = os.path.join(ROOT, "data")
 HEATMAPS = os.path.join(DATA, "heatmaps")
 ALERTS_FILE = os.path.join(DATA, "sent_alerts.json")
 PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "public")
-STATIC = {"/": "index.html", "/config.js": "config.js"}
+STATIC = {"/": "index.html", "/config.js": "config.js", "/mis": "mis.html", "/mis.js": "mis.js"}
+OPEN_PAGES = {"/mis", "/mis.js", "/config.js"}      # hold no data; the MIS page has its own sign-in
 HEATMAP_NAME = re.compile(r"^(india|global)_\d{4}-\d{2}-\d{2}\.png$")
 
 PORT = int(os.getenv("DASHBOARD_PORT", "1409"))
@@ -553,24 +554,52 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8",
                    {"Cache-Control": "no-store"})
 
-    def _body(self) -> dict:
+    def _body(self, limit: int = 10_000) -> dict:
         # JSON-only POSTs: a cross-site HTML form cannot send this content type.
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             raise ValueError("JSON body required")
-        n = min(int(self.headers.get("Content-Length", 0) or 0), 10_000)
+        n = min(int(self.headers.get("Content-Length", 0) or 0), limit)
         return json.loads(self.rfile.read(n) or b"{}")
+
+    # ── MIS desk: own logins, own database (mis/) ──
+    def _mis(self, method: str, path: str):
+        from mis import api
+        try:
+            h = self.headers.get("Authorization", "")
+            token = h[7:] if h.startswith("Bearer ") else ""
+            big = path == "send" and api.signed_in(token)      # only the daily picture may be large, and only when signed in
+            body = self._body(7_000_000 if big else 10_000) if method == "POST" else {}
+            if not isinstance(body, dict):
+                raise ValueError("JSON object required")
+        except Exception as e:
+            return self._json({"ok": False, "msg": str(e)}, 400)
+        try:
+            code, out = api.handle(method, path, body, token)
+        except Exception as e:
+            self.log_message("mis %s failed: %s", path, type(e).__name__)
+            return self._json({"ok": False, "msg": "Something went wrong on the server. Nothing was saved."}, 500)
+        if isinstance(out, bytes):
+            return self._send(code, out, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                              {"Cache-Control": "no-store"})
+        watch = out.pop("watch", None) if isinstance(out, dict) else None
+        if watch and wl.add_stock(watch["name"], "", watch["symbol"])[0]:
+            threading.Thread(target=_restart_bot, daemon=True).start()
+            out["msg"] += " Added to the news tracker too."
+        return self._json(out, code)
 
     # ── routes ──
     def do_GET(self):
-        if not self._authed():
-            return
         url = urlparse(self.path)
+        if url.path.startswith("/api/mis/"):
+            return self._mis("GET", url.path[len("/api/mis/"):])
+        if url.path not in OPEN_PAGES and not self._authed():
+            return
         qs = {k: v[0] for k, v in parse_qs(url.query).items()}
         p = url.path
 
         if p in STATIC:
             with open(os.path.join(PUBLIC, STATIC[p]), "rb") as f:
-                ctype = "text/html; charset=utf-8" if p == "/" else "application/javascript; charset=utf-8"
+                ctype = "text/html; charset=utf-8" if not p.endswith(".js") else "application/javascript; charset=utf-8"
                 return self._send(200, f.read(), ctype,
                                   {"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                                    "script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'"})
@@ -626,6 +655,9 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        path = urlparse(self.path).path
+        if path.startswith("/api/mis/"):
+            return self._mis("POST", path[len("/api/mis/"):])
         if not self._authed():
             return
         try:
@@ -676,4 +708,6 @@ if __name__ == "__main__":
     if ALLOWED_ORIGINS and len(PASSWORD) < 16:
         sys.exit("DASHBOARD_PASSWORD must be at least 16 characters when the API is reachable from other sites.")
     print(f"Dashboard on http://{HOST}:{PORT}  (auth {'on' if PASSWORD else 'off'})", flush=True)
+    from mis import auto_dividends
+    auto_dividends.start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

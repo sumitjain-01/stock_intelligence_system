@@ -20,6 +20,8 @@ dashboard health panel). The Mac copies these zips off the server each day
 import os
 import sys
 import json
+import sqlite3
+import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
 
@@ -40,7 +42,23 @@ def _save_status(status: dict):
     os.replace(tmp, STATUS)
 
 
+def _add_db(z, full, name):
+    """SQLite's own backup, so a save happening at the same moment cannot leave a half-written copy."""
+    with tempfile.TemporaryDirectory() as d:
+        copy = os.path.join(d, "copy.db")
+        src, dst = sqlite3.connect(full), sqlite3.connect(copy)
+        try:
+            src.backup(dst)
+            if dst.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise RuntimeError(f"{os.path.basename(full)} failed its integrity check")
+        finally:
+            src.close()
+            dst.close()
+        z.write(copy, name)
+
+
 def main() -> int:
+    os.umask(0o077)                                   # the zip holds the MIS holdings: readable by this user only
     now = datetime.now(IST)
     os.makedirs(DEST, exist_ok=True)
     name = f"stockbot-data-{now.strftime('%Y-%m-%d')}.zip"
@@ -51,7 +69,7 @@ def main() -> int:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for folder, _, files in os.walk(DATA):
                 for fn in sorted(files):
-                    if fn in SKIP or fn.endswith((".tmp", ".part")):
+                    if fn in SKIP or fn.endswith((".tmp", ".part", ".db-journal", ".db-wal", ".db-shm")):
                         continue
                     full = os.path.join(folder, fn)
                     if fn.endswith(".json"):
@@ -60,7 +78,10 @@ def main() -> int:
                                 json.load(f)
                         except Exception:
                             bad_json.append(fn)       # still saved: a damaged file beats no file
-                    z.write(full, os.path.relpath(full, ROOT))
+                    if fn.endswith(".db"):
+                        _add_db(z, full, os.path.relpath(full, ROOT))
+                    else:
+                        z.write(full, os.path.relpath(full, ROOT))
                     count += 1
         with zipfile.ZipFile(tmp) as z:               # read it back before trusting it
             if z.testzip() is not None:

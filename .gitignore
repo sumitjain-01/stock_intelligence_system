@@ -9,5 +9,8 @@ __pycache__/
 .DS_Store
 _staging_/
 HANDOFF_CONTEXT.md
+# one-time import, already run; contains the account holders' names
+mis/import_dividends.py
+MIS_sample_screens.html
 all.txt
 urls.txt
