@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sambhavna</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="desk.css">
+<script src="config.js"></script>
+</head>
+<body>
+<main id="app" hidden>
+<div id="tabs" role="navigation" aria-label="Views"></div>
+  <section id="overview">
+    <h1>News bot</h1>
+    <p class="sub" id="ov-date"></p>
+    <div id="restart-note" class="note" hidden>Running in preview mode. Watchlist changes are saved here, but the bot only picks them up on the server.</div>
+    <div class="health" id="health" aria-live="polite">
+      <div id="h-banner"><b>Checking the bot…</b></div>
+      <div class="two">
+        <div><h2>Bot health</h2><ul class="plain hlist" id="h-checks"></ul></div>
+        <div><h2>Today's scheduled messages</h2><ul class="plain hlist" id="h-sched"></ul>
+          <p class="hfoot" id="h-foot"></p></div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><small>Indian stocks tracked</small><b id="s-in">–</b></div>
+      <div class="stat"><small>Global stocks tracked</small><b id="s-gl">–</b></div>
+      <div class="stat"><small>Alerts sent today</small><b id="s-today">–</b></div>
+      <div class="stat"><small>Alerts in last 7 days</small><b id="s-week">–</b></div>
+    </div>
+    <div class="two">
+      <div>
+        <h2>Alerts per day · last 14 days</h2>
+        <div class="bars" id="chart"></div>
+        <div class="legend"><span><i style="background:var(--c1)"></i>India</span><span><i style="background:var(--c2)"></i>Global</span></div>
+      </div>
+      <div>
+        <h2>Most active stocks · 7 days</h2>
+        <ul class="plain" id="top"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="watchlist" hidden>
+    <h1>Watchlist</h1>
+    <p class="sub">The stocks the bot follows for news, filings and price moves.</p>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Market">
+        <button data-wl="india" aria-pressed="true">India</button>
+        <button data-wl="global" aria-pressed="false">Global</button>
+      </div>
+      <input type="search" id="wl-filter" placeholder="Filter by name or symbol">
+    </div>
+    <form class="inline" data-edit-only id="addform" autocomplete="off">
+      <label>Company name<input type="text" name="name" required placeholder="Deepak Nitrite Ltd"></label>
+      <label><span id="sym-label">NSE symbol</span><input type="text" name="symbol" required placeholder="DEEPAKNTR" style="text-transform:uppercase"></label>
+      <label><span id="x-label">BSE code (optional)</span><input type="text" name="extra" placeholder="506401">
+        <select name="exchange" hidden>
+          <option value="NYSE">NYSE (US)</option><option value="NASDAQ">NASDAQ (US)</option>
+          <option value="TSX">TSX / TSX-V (Canada)</option><option value="ASX">ASX (Australia)</option>
+          <option value="LSE">LSE (London)</option><option value="XETR">XETRA (Germany)</option>
+          <option value="EURONEXT">Euronext (Paris)</option><option value="BME">BME (Madrid)</option>
+          <option value="HKEX">HKEX (Hong Kong)</option><option value="TSE">TSE (Tokyo)</option>
+        </select></label>
+      <button class="btn primary" type="submit">Add stock</button>
+    </form>
+    <p class="hint" id="wl-hint" data-edit-only>Use the exact NSE symbol.</p>
+    <div class="tw"><table>
+      <thead><tr><th>#</th><th>Company</th><th>Symbol</th><th id="th-x">BSE code</th><th></th></tr></thead>
+      <tbody id="wl-body"></tbody>
+    </table></div>
+  </section>
+
+  <section id="news" hidden>
+    <h1>Alerts</h1>
+    <p class="sub">Everything sent to Telegram and Discord in the last 35 days.</p>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Region">
+        <button data-nr="" aria-pressed="true">All</button>
+        <button data-nr="india" aria-pressed="false">India</button>
+        <button data-nr="global" aria-pressed="false">Global</button>
+      </div>
+      <select id="n-days" aria-label="Period">
+        <option value="1">Today</option><option value="3" selected>Last 3 days</option>
+        <option value="7">Last 7 days</option><option value="35">Last 35 days</option>
+      </select>
+      <input type="search" id="n-q" placeholder="Search stock, headline or summary">
+    </div>
+    <p class="hint" id="n-count"></p>
+    <div class="feed" id="feed"></div>
+  </section>
+
+  <section id="results" hidden>
+    <h1>Results</h1>
+    <p class="sub">Results dates from NSE, and whether the alert was sent.</p>
+    <div id="r-stale" class="note" hidden></div>
+    <div class="stats">
+      <div class="stat"><small>Need a look (missed or news only)</small><b id="r-missed">–</b></div>
+      <div class="stat"><small>Board meeting today</small><b id="r-today">–</b></div>
+      <div class="stat"><small>Coming up (next 45 days)</small><b id="r-up">–</b></div>
+      <div class="stat"><small>Reported, alert sent</small><b id="r-done">–</b></div>
+    </div>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Show">
+        <button data-rf="" aria-pressed="true">All</button>
+        <button data-rf="attention" aria-pressed="false">Need a look</button>
+        <button data-rf="upcoming" aria-pressed="false">Coming up</button>
+        <button data-rf="done" aria-pressed="false">Reported</button>
+      </div>
+      <input type="search" id="r-q" placeholder="Search company or symbol">
+    </div>
+    <div class="tw"><table id="r-table">
+      <thead><tr><th>Company</th><th>Symbol</th><th>Board meeting</th><th>Status</th><th>Alert</th></tr></thead>
+      <tbody id="r-body"></tbody>
+    </table></div>
+    <details class="hint" id="r-nodate"><summary></summary><p></p></details>
+    <p class="hint" id="r-foot"></p>
+  </section>
+
+  <section id="heatmaps" hidden>
+    <h1>Heatmaps</h1>
+    <p class="sub">Every heatmap sent, or make a fresh one with live prices.</p>
+    <div class="tools">
+      <button class="btn primary" data-edit-only data-gen="india">New India heatmap</button>
+      <button class="btn" data-edit-only data-gen="global">New global heatmap</button>
+      <span class="hint" id="gen-status" style="margin:0"></span>
+    </div>
+    <div class="hmlist" id="hmlist"></div>
+  </section>
+
+  <section id="dividends" hidden>
+    <h1>Dividends announced</h1>
+    <p class="sub">Confirmed dividends for the Indian watchlist, newest first.</p>
+    <div id="d-pending" class="note" hidden></div>
+    <div class="tools">
+      <input type="search" id="d-q" placeholder="Search company or symbol">
+      <button class="btn" id="d-csv" type="button">Download CSV</button>
+    </div>
+    <p class="hint" id="d-count"></p>
+    <div class="tw"><table>
+      <thead><tr><th>Company</th><th>Symbol</th><th>Type</th><th class="r">₹ / share</th><th>Record date</th><th>Ex-date</th><th>Sent</th></tr></thead>
+      <tbody id="d-body"></tbody>
+    </table></div>
+  </section>
+
+  <section id="costs" hidden>
+    <h1>Costs</h1>
+    <p class="sub" id="c-sub">AI figures are the amounts billed by OpenAI.</p>
+    <div id="c-stale" class="note" hidden></div>
+    <div class="stats">
+      <div class="stat"><small id="c-proj-l">Projected total this month</small><b id="c-proj">–</b></div>
+      <div class="stat"><small>AI spend so far this month</small><b id="c-mtd">–</b></div>
+      <div class="stat"><small>AI spend today</small><b id="c-today">–</b></div>
+      <div class="stat"><small>Average per day (last 14 days)</small><b id="c-avg">–</b></div>
+      <div class="stat"><small id="c-per-l">Cost per alert this month</small><b id="c-per">–</b></div>
+    </div>
+    <div class="two">
+      <div>
+        <h2>AI spend per day · ₹</h2>
+        <div class="bars" id="c-chart"></div>
+        <p class="hint" style="margin:10px 0 0">Higher on results days, when long filings are summarised.</p>
+      </div>
+      <div>
+        <h2>Fixed monthly costs</h2>
+        <form id="fixed-form" autocomplete="off"><div id="fixed-rows"></div>
+          <div class="tools" style="margin:4px 0 0">
+            <button class="btn" data-edit-only type="button" id="fixed-add">+ Add cost</button>
+            <button class="btn primary" data-edit-only type="submit">Save</button>
+          </div>
+        </form>
+        <div class="fixed-total"><span>Fixed total / month</span><b id="fixed-total">₹0</b></div>
+        <h2 style="margin-top:22px">Free services the bot uses</h2>
+        <ul class="plain">
+          <li><span>Telegram &amp; Discord delivery</span><span>₹0</span></li>
+          <li><span>Google News, NSE filings, RSS feeds</span><span>₹0</span></li>
+          <li><span>Yahoo Finance prices &amp; heatmaps</span><span>₹0</span></li>
+          <li><span>OpenAI cost-tracking calls</span><span>₹0</span></li>
+        </ul>
+      </div>
+    </div>
+    <h2 style="margin-top:24px">Day by day</h2>
+    <div class="tw"><table>
+      <thead><tr><th>Date</th><th class="r">Alerts</th><th class="r">AI cost (₹)</th><th class="r">USD</th><th class="r">₹ per alert</th></tr></thead>
+      <tbody id="c-body"></tbody>
+    </table></div>
+    <p class="hint" id="c-rate" style="margin-top:10px"></p>
+  </section>
+</main>
+
+<dialog id="zoom"><img alt=""></dialog>
+<script src="shell.js"></script>
+<script>
+const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); kids.flat().forEach(k => k != null && n.append(k)); return n; };
+const api = async (path, body) => (await request(path, body)).json();
+const blobUrl = async path => URL.createObjectURL(await (await request(path)).blob());
+const fmtDay = d => new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'});
+const safeUrl = u => /^https?:\/\//i.test(u||'') ? u : null;
+
+/* tabs */
+const loaders = {};
+let currentTab = '';
+function show(tab){
+  if(!loaders[tab]) tab='news';
+  currentTab = tab; mark(tab);
+  $$('main section').forEach(s=>s.hidden = s.id!==tab);
+  history.replaceState(null,'','#'+tab);
+  Promise.resolve(loaders[tab]()).catch(e=>toast(e.message,true));
+}
+
+/* overview */
+const heatObserver = new IntersectionObserver(entries => entries.forEach(en => {
+  if (en.isIntersecting) { heatObserver.unobserve(en.target); en.target._load && en.target._load(); }
+}), {rootMargin:'300px'});
+function heatCard(h){
+  const path = '/heatmaps/'+encodeURIComponent(h.file);
+  const img = el('img',{alt:`${h.region} heatmap ${h.date}`});
+  const dl = el('a',{className:'btn small',textContent:'Download',href:'#',download:h.file});
+  let url = '';
+  img._load = () => blobUrl(path).then(u => { url=u; img.src=u; dl.href=u; }).catch(()=>{ img.alt='Could not load image'; });
+  img.onclick = () => { if(url){ $('#zoom img').src = url; $('#zoom').showModal(); } };
+  heatObserver.observe(img);
+  return el('div',{className:'thumb'}, img,
+    el('div',{className:'meta'},
+      el('span',{}, el('b',{textContent:h.region==='india'?'India':'Global'}), ` · ${fmtDay(h.date)}`), dl));
+}
+const H_TITLE = {ok:'Everything is working', warn:'Working, with a warning', bad:'Needs attention', off:'The bot is sleeping (midnight to 6:30 AM)'};
+const hRow = (c, time) => el('li',{}, el('i',{className:'sdot '+c.status,title:c.status}),
+  el('span',{className:'lab',textContent:c.label}),
+  el('span',{className:'det'}, time ? el('b',{textContent:time}) : null, c.detail));
+async function loadHealth(){
+  const h = await api('/api/health');
+  if (h.error) { $('#h-banner').replaceChildren(el('b',{textContent:'Could not check health'}), el('span',{textContent:h.error})); return; }
+  $('#h-banner').replaceChildren(el('i',{className:'sdot '+h.overall}), el('b',{textContent:H_TITLE[h.overall]}),
+    ...(h.problems.length ? [el('span',{textContent:'Check: '+h.problems.join(', ')})] : []),
+    el('small',{textContent:'Checked '+h.checked_at}));
+  $('#h-checks').replaceChildren(...h.checks.map(c=>hRow(c)));
+  $('#h-sched').replaceChildren(...h.schedule.map(s=>hRow(s, s.time)));
+  $('#h-foot').textContent = h.watchdog_last_warning ? `Last watchdog warning on Telegram: ${h.watchdog_last_warning}` : '';
+}
+setInterval(() => { if (currentTab==='overview' && !document.hidden && me) loadHealth().catch(()=>{}); }, 60000);
+loaders.overview = async () => {
+  loadHealth().catch(()=>{});
+  const s = await api('/api/summary');
+  $('#ov-date').textContent = new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  $('#s-in').textContent = s.india_count; $('#s-gl').textContent = s.global_count;
+  $('#s-today').textContent = s.alerts_today; $('#s-week').textContent = s.alerts_week;
+  $('#restart-note').hidden = s.live_restart;
+  const max = Math.max(1, ...s.daily.map(d=>d.india+d.global));
+  $('#chart').replaceChildren(...s.daily.map(d=>{
+    const tot=d.india+d.global, h=Math.round(tot/max*118);
+    const stack = el('div',{className:'stack',title:`${fmtDay(d.date)}: ${d.india} India, ${d.global} Global`});
+    stack.style.height = h+'px';
+    if (tot){ stack.append(el('i',{style:`height:${d.india/tot*100}%;background:var(--c1)`}), el('i',{style:`height:${d.global/tot*100}%;background:var(--c2)`})); }
+    return el('div',{className:'col'}, el('em',{textContent:tot||''}), stack, el('small',{textContent:d.date.slice(8)}));
+  }));
+  $('#top').replaceChildren(...(s.top_stocks.length ? s.top_stocks.map(([n,c])=>{
+    const li = el('li',{}, el('a',{href:'#news',textContent:n}), el('b',{textContent:c}));
+    li.querySelector('a').onclick = e => { e.preventDefault(); $('#n-q').value=n; show('news'); };
+    return li;
+  }) : [el('li',{textContent:'No alerts in the last 7 days.'})]));
+};
+
+/* watchlist */
+let wlRegion='india', wlRows=[];
+async function loadWl(){ wlRows = await api('/api/watchlist?region='+wlRegion); renderWl(); }
+function renderWl(){
+  const q = $('#wl-filter').value.trim().toLowerCase();
+  const rows = wlRows.filter(r=>!q || (r.name+' '+r.symbol).toLowerCase().includes(q));
+  $('#wl-body').replaceChildren(...rows.map((r,i)=>{
+    const rm = el('button',{className:'btn small danger',textContent:'Remove',type:'button'});
+    rm.onclick = async () => {
+      if (!confirm(`Stop tracking ${r.name} (${r.symbol})?`)) return;
+      rm.disabled = true;
+      const res = await api('/api/watchlist/remove',{region:wlRegion,symbol:r.symbol||r.bse_code});
+      toast(res.msg, !res.ok); loadWl();
+    };
+    return el('tr',{}, el('td',{className:'num',textContent:i+1}), el('td',{textContent:r.name}),
+      el('td',{className:'sym',textContent:r.symbol}),
+      el('td',{className:'num',textContent:wlRegion==='india'?(r.bse_code||'—'):(r.exchange||'—')}), el('td',{className:'r'},can()?rm:null));
+  }));
+  if(!rows.length) $('#wl-body').replaceChildren(el('tr',{},el('td',{colSpan:5,textContent:'No matching stocks.',style:'text-align:center;color:var(--mute);padding:24px'})));
+}
+$$('[data-wl]').forEach(b=>b.onclick=()=>{
+  wlRegion=b.dataset.wl; $$('[data-wl]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const ind = wlRegion==='india';
+  $('#sym-label').textContent = ind?'NSE symbol':'Ticker symbol';
+  $('#x-label').textContent = ind?'BSE code (optional)':'Exchange';
+  $('#th-x').textContent = ind?'BSE code':'Exchange';
+  $('#addform').symbol.placeholder = ind?'DEEPAKNTR':'CNH';
+  $('#addform').extra.hidden = !ind; $('#addform').exchange.hidden = ind;
+  $('#addform').extra.placeholder = '506401';
+  $('#addform').name.placeholder = ind?'Deepak Nitrite Ltd':'CNH Industrial NV';
+  $('#wl-hint').textContent = ind ? "Use the exact NSE symbol."
+    : 'Type the ticker as listed on the exchange you pick (e.g. DNL on ASX, KTN on TSX, 7731 on TSE). The bot finds the right Yahoo price from the exchange.';
+  loadWl();
+});
+$('#wl-filter').oninput = renderWl;
+$('#addform').onsubmit = async e => {
+  e.preventDefault(); const f=e.target, btn=f.querySelector('button'); btn.disabled=true;
+  const body = {region:wlRegion, name:f.name.value.trim(), symbol:f.symbol.value.trim().toUpperCase()};
+  if (wlRegion==='india') body.bse_code = f.extra.value.trim(); else body.exchange = f.exchange.value;
+  const res = await api('/api/watchlist/add', body);
+  btn.disabled=false; toast(res.msg,!res.ok);
+  if(res.ok){ f.reset(); loadWl(); }
+};
+loaders.watchlist = loadWl;
+
+/* news */
+let nRegion='', nTimer;
+async function loadNews(){
+  const p = new URLSearchParams({region:nRegion, days:$('#n-days').value, q:$('#n-q').value.trim()});
+  const d = await api('/api/alerts?'+p);
+  $('#n-count').textContent = d.total ? `${d.total} alert${d.total>1?'s':''}${d.total>300?' — showing latest 300':''}` : '';
+  const out=[]; let last='';
+  d.items.forEach(a=>{
+    if(a.date!==last){ out.push(el('div',{className:'daylabel',textContent:fmtDay(a.date)})); last=a.date; }
+    const pct = parseFloat(a.change_pct);
+    const head = el('header',{}, el('span',{className:'stock',textContent:a.stock}),
+      el('span',{className:'tag '+(a.region==='IN'?'IN':'GLOBAL'),textContent:a.region==='IN'?'India':'Global'}),
+      isFinite(pct) ? el('span',{className:'pct '+(pct>=0?'up':'dn'),textContent:(pct>=0?'+':'')+pct.toFixed(2)+'%'}) : null,
+      el('time',{textContent:a.ts||''}));
+    const link = safeUrl(a.link);
+    out.push(el('article',{className:'item'}, head,
+      el('p',{className:'title',textContent:a.title}),
+      a.summary ? el('details',{}, el('summary',{textContent:'Read summary'}), el('div',{className:'body',textContent:a.summary})) : null,
+      el('div',{className:'src'}, a.source||'', link ? [' · ', el('a',{href:link,target:'_blank',rel:'noopener noreferrer',textContent:'Open source'})] : null)));
+  });
+  $('#feed').replaceChildren(...(out.length?out:[el('div',{className:'empty',textContent:'No alerts match these filters.'})]));
+}
+$$('[data-nr]').forEach(b=>b.onclick=()=>{ nRegion=b.dataset.nr; $$('[data-nr]').forEach(x=>x.setAttribute('aria-pressed',x===b)); loadNews(); });
+$('#n-days').onchange = loadNews;
+$('#n-q').oninput = ()=>{ clearTimeout(nTimer); nTimer=setTimeout(loadNews,250); };
+loaders.news = loadNews;
+
+/* results */
+const R_STATUS = {missed:['bad','Missed'], news:['warn','News only'], today:['pending','Today'],
+  upcoming:['pending','Coming up'], done:['ok','Alert sent']};
+let rRows=[], rFilter='';
+function renderResults(){
+  const q=$('#r-q').value.trim().toLowerCase();
+  const want = r => !rFilter || (rFilter==='attention' ? ['missed','news','today'].includes(r.status) : r.status===rFilter);
+  const rows=rRows.filter(r=>want(r) && (!q || (r.company+' '+r.symbol).toLowerCase().includes(q)));
+  $('#r-body').replaceChildren(...(rows.length ? rows.map(r=>{
+    const [cls,label]=R_STATUS[r.status], a=r.alert, link=a&&safeUrl(a.link);
+    const stockLink = el('a',{href:'#news',textContent:r.company});
+    stockLink.onclick = e => { e.preventDefault(); $('#n-q').value=r.company; $('#n-days').value='35'; show('news'); };
+    return el('tr',{},
+      el('td',{}, stockLink), el('td',{className:'sym',textContent:r.symbol}),
+      el('td',{className:'num',textContent:fmtDay(r.date)+(r.dividend?' · dividend':'')}),
+      el('td',{}, el('span',{className:'rstat'}, el('i',{className:'sdot '+cls}), label), el('div',{className:'rdet',textContent:['done','upcoming'].includes(r.status)?'':r.detail})),
+      el('td',{className:'ralert'}, a ? [el('b',{textContent:a.when+' '}), link ? el('a',{href:link,target:'_blank',rel:'noopener noreferrer',textContent:a.title}) : a.title] : '—'));
+  }) : [el('tr',{},el('td',{colSpan:5,textContent:'Nothing to show here.',style:'text-align:center;color:var(--mute);padding:24px'}))]));
+}
+async function loadResults(force){
+  const d=await api('/api/results'+(force?'?refresh=1':''));
+  if(d.error && !d.rows){ $('#r-stale').hidden=false; $('#r-stale').textContent='Could not load the results calendar: '+d.error; return; }
+  rRows=d.rows; const c=d.counts;
+  $('#r-missed').textContent=c.missed+c.news; $('#r-today').textContent=c.today;
+  $('#r-up').textContent=c.upcoming; $('#r-done').textContent=c.done;
+  $('#r-stale').hidden=d.live; $('#r-stale').textContent=d.live?'':`Showing the calendar saved ${d.fetched_at||'earlier'} — NSE didn't answer just now (${d.error}).`;
+  $('#r-nodate').hidden = !d.no_date.length;
+  $('#r-nodate summary').textContent = `${d.no_date.length} companies have no results date yet`;
+  $('#r-nodate p').textContent = d.no_date.join(', ');
+  $('#r-foot').textContent = `"Missed" means no results-filing alert within 3 days of the meeting. Calendar from NSE${d.fetched_at?', updated '+d.fetched_at:''}; checked again every 6 hours.`;
+  renderResults();
+}
+$$('[data-rf]').forEach(b=>b.onclick=()=>{ rFilter=b.dataset.rf; $$('[data-rf]').forEach(x=>x.setAttribute('aria-pressed',x===b)); renderResults(); });
+$('#r-q').oninput=renderResults;
+loaders.results=()=>loadResults();
+
+/* heatmaps */
+let poll;
+async function loadHeat(){
+  const d = await api('/api/heatmaps');
+  $('#hmlist').replaceChildren(...(d.files.length ? d.files.map(heatCard) : [el('div',{className:'empty',textContent:'No heatmaps saved yet. They appear here after the bot sends one, or generate one above.'})]));
+  const running = Object.entries(d.jobs).filter(([,j])=>j.state==='running');
+  $$('[data-gen]').forEach(b=>b.disabled = !!d.jobs[b.dataset.gen] && d.jobs[b.dataset.gen].state==='running');
+  const statusParts = [];
+  Object.entries(d.jobs).forEach(([r,j])=>{
+    statusParts.push(`${r}: ${j.msg}`);
+  });
+  $('#gen-status').replaceChildren();
+  if(running.length){ $('#gen-status').textContent = `Generating ${running.map(r=>r[0]).join(' & ')}… (about 30 seconds)`; }
+  else {
+    const done = Object.entries(d.jobs).filter(([,j])=>j.state==='done' && j.caption);
+    if(done.length){
+      done.forEach(([r,j])=>{
+        const cb = el('button',{className:'btn',textContent:`Copy ${r} message`});
+        cb.onclick = ()=>copyCaption(j.caption);
+        $('#gen-status').append(cb, ' ');
+      });
+    } else { $('#gen-status').textContent = statusParts.join(' · '); }
+  }
+  clearTimeout(poll); if(running.length) poll=setTimeout(loadHeat,3000);
+}
+$$('[data-gen]').forEach(b=>b.onclick=async()=>{ b.disabled=true; const r=await api('/api/heatmaps/generate',{region:b.dataset.gen}); toast(r.msg,!r.ok); loadHeat(); });
+loaders.heatmaps = loadHeat;
+function copyCaption(text){ navigator.clipboard.writeText(text.replace(/\*/g,'')).then(()=>toast('Message copied!')).catch(()=>toast('Copy failed',true)); }
+$('#zoom').onclick = () => $('#zoom').close();
+
+
+/* costs */
+const inr = (v, dp=0) => v==null ? '—' : '₹' + Number(v).toLocaleString('en-IN',{minimumFractionDigits:dp,maximumFractionDigits:dp});
+function fixedRow(it={name:'',inr:''}){
+  const name = el('input',{type:'text',placeholder:'e.g. Oracle server, domain',value:it.name,maxLength:60});
+  const amt = el('input',{type:'number',placeholder:'₹ / month',value:it.inr,min:0,step:'any'});
+  const rm = el('button',{type:'button',className:'btn small danger',textContent:'×',title:'Remove'});
+  const row = el('div',{className:'fixed-row'},name,amt,rm);
+  rm.onclick = ()=>{ row.remove(); sumFixed(); }; amt.oninput = sumFixed;
+  return row;
+}
+function sumFixed(){
+  const t = [...$$('#fixed-rows .fixed-row')].reduce((a,r)=>a+(parseFloat(r.children[1].value)||0),0);
+  $('#fixed-total').textContent = inr(t);
+}
+$('#fixed-add').onclick = ()=>{ $('#fixed-rows').append(fixedRow()); };
+$('#fixed-form').onsubmit = async e => {
+  e.preventDefault();
+  const items = [...$$('#fixed-rows .fixed-row')].map(r=>({name:r.children[0].value.trim(),inr:parseFloat(r.children[1].value)||0})).filter(i=>i.name);
+  const res = await api('/api/costs/fixed',{items}); toast(res.msg,!res.ok); loadCosts();
+};
+async function loadCosts(){
+  const c = await api('/api/costs');
+  if(c.error){ $('#c-stale').hidden=false; $('#c-stale').textContent='Could not load cost data: '+c.error; return; }
+  $('#c-proj').textContent = inr(c.projected_total_inr);
+  $('#c-proj-l').textContent = `Expected in ${c.month_label}`;
+  $('#c-mtd').textContent = inr(c.mtd_inr); $('#c-today').textContent = inr(c.today_inr);
+  $('#c-avg').textContent = inr(c.avg_inr); $('#c-per').textContent = inr(c.per_alert_mtd,2);
+  $('#c-per-l').textContent = 'Per alert this month';
+  const st = $('#c-stale');
+  st.hidden = c.live; st.textContent = c.live ? '' : `Showing the last saved figures${c.fetched_at?' from '+c.fetched_at:''} — live billing data isn't reachable from here${c.reason?' ('+c.reason+')':''}. On the server this updates automatically.`;
+  $('#c-sub').textContent = 'AI figures are the amounts billed by OpenAI' + (c.live && c.fetched_at ? `, updated ${c.fetched_at}.` : '.');
+  const recent = c.days.slice(-21), max = Math.max(1,...recent.map(d=>d.inr));
+  $('#c-chart').replaceChildren(...recent.map(d=>{
+    const stack = el('div',{className:'stack one',title:`${fmtDay(d.date)}: ${inr(d.inr,2)} · ${d.alerts} alerts`});
+    stack.style.height = Math.max(2,Math.round(d.inr/max*118))+'px';
+    return el('div',{className:'col'}, el('em',{textContent:Math.round(d.inr)}), stack, el('small',{textContent:d.date.slice(8)}));
+  }));
+  $('#c-body').replaceChildren(...[...c.days].reverse().map(d=>el('tr',{},
+    el('td',{textContent:fmtDay(d.date)}), el('td',{className:'r',textContent:d.alerts}),
+    el('td',{className:'r',textContent:inr(d.inr,2)}), el('td',{className:'r',textContent:'$'+d.usd.toFixed(3)}),
+    el('td',{className:'r',textContent:inr(d.per_alert,2)}))));
+  if(!c.days.length) $('#c-body').replaceChildren(el('tr',{},el('td',{colSpan:5,textContent:'No billing data yet.',style:'text-align:center;color:var(--mute);padding:24px'})));
+  $('#c-rate').textContent = `Converted at ₹${c.usd_inr} per US$ (fixed rate).`;
+  $('#fixed-rows').replaceChildren(...(c.fixed.length?c.fixed:[{name:'',inr:''}]).map(fixedRow)); sumFixed();
+}
+loaders.costs = loadCosts;
+
+/* dividends */
+let divRows=[];
+const fmtSent = t => t ? new Date(t.replace(' ','T')+':00+05:30').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : '—';
+function renderDiv(){
+  const q=$('#d-q').value.trim().toLowerCase();
+  const rows=divRows.filter(r=>!q||(r.company+' '+r.symbol).toLowerCase().includes(q));
+  $('#d-count').textContent = `${rows.length} dividend${rows.length===1?'':'s'}`;
+  $('#d-body').replaceChildren(...(rows.length?rows.map(r=>el('tr',{},
+    el('td',{textContent:r.company}), el('td',{className:'sym',textContent:r.symbol}),
+    el('td',{textContent:r.type||'—'}), el('td',{className:'r',textContent:r.amount?'₹'+r.amount:'—'}),
+    el('td',{textContent:r.rec_date||'—'}), el('td',{className:'num',textContent:r.ex_date||'—'}),
+    el('td',{className:'num',textContent:fmtSent(r.sent_at)}))):
+    [el('tr',{},el('td',{colSpan:7,textContent:'No dividends logged yet.',style:'text-align:center;color:var(--mute);padding:24px'}))]));
+}
+async function loadDiv(){
+  const d=await api('/api/dividends'); divRows=d.sent; renderDiv();
+  const p=$('#d-pending'); p.hidden=!d.pending.length;
+  p.textContent = d.pending.length ? 'Declared, waiting for record date: ' + d.pending.map(x=>`${x.symbol} (${x.type} ₹${x.amount})`).join(', ') + ' — added here once the date is announced.' : '';
+}
+$('#d-q').oninput=renderDiv;
+$('#d-csv').onclick=()=>{
+  const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const lines=[['Company','Symbol','Type','Amount per share (INR)','Record date','Ex-date','Sent'].map(esc).join(',')]
+    .concat(divRows.map(r=>[r.company,r.symbol,r.type,r.amount,r.rec_date,r.ex_date,r.sent_at].map(esc).join(',')));
+  const a=el('a',{href:URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'})),download:'dividends.csv'});
+  document.body.append(a); a.click(); a.remove();
+};
+loaders.dividends=loadDiv;
+const fromHash = () => show(location.hash.slice(1).replace(/[^a-z]/g,''));
+addEventListener('hashchange', () => { if (me && location.hash.slice(1)!==currentTab) fromHash(); });
+boot(() => { $$('[data-edit-only]').forEach(x=>x.hidden=!can()); $('#app').hidden=false; fromHash(); });
+</script>
+</body>
+</html>

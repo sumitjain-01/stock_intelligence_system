@@ -373,7 +373,7 @@ def send_heatmap_discord(image_bytes: bytes, caption: str = "", webhook_url: str
             print(f"[Heatmap] Discord HTTP {resp.status_code}: {resp.text[:200]}")
             return False
     except Exception as e:
-        print(f"[Heatmap] Discord error: {e}")
+        print(f"[Heatmap] Discord error: {type(e).__name__}")
         return False
 
 
@@ -437,15 +437,23 @@ def build_heatmap(region: str = "india") -> tuple:
     return img, priced
 
 
-def generate_and_send_heatmap():
+def _office_webhook():
+    """The India heatmap goes to the office channel (MIS desk setting), not to #india-stocks (Sumit, 2026-12-31)."""
+    from mis import db
+    with db.connect() as con:
+        return db.setting(con, "discord_webhook")
+
+
+def generate_and_send_heatmap() -> bool:
+    """Returns False when it could not be made or Discord did not take it."""
     now = datetime.now(IST)
     weekday = now.weekday()
     if weekday >= 5:
         print("[Heatmap] Weekend — skipping")
-        return
+        return True
     if now.strftime("%Y-%m-%d") in INDIA_HOLIDAYS:
         print(f"[Heatmap] Market holiday ({now.strftime('%-d %b %Y')}) — skipping")
-        return
+        return True
 
     print(f"\n{'='*55}")
     print(f"📊 Generating portfolio heatmap — {now.strftime('%d %b %Y %I:%M %p IST')}")
@@ -453,7 +461,7 @@ def generate_and_send_heatmap():
 
     img, priced = build_heatmap("india")
     if not img:
-        return
+        return False
 
     up = sum(1 for s in priced if s["pct"] > 0.1)
     dn = sum(1 for s in priced if s["pct"] < -0.1)
@@ -467,8 +475,14 @@ def generate_and_send_heatmap():
     )
     discord_caption = tg_caption.replace("*", "**")
 
-    send_heatmap_discord(img, discord_caption)
+    webhook = _office_webhook()
+    if webhook:                                # never fall back to the old channel
+        sent = send_heatmap_discord(img, discord_caption, webhook_url=webhook)
+    else:
+        print("[Heatmap] Office Discord channel is not connected")
+        sent = False
     send_heatmap_telegram(img, tg_caption)
+    return sent
 
 
 def generate_and_send_global_heatmap():

@@ -1,0 +1,13 @@
+[Unit]
+Description=4 PM office send: daily sheet, spot rates, India heatmap
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/stock_intelligence_system
+ExecStart=/usr/bin/python3 /home/ubuntu/stock_intelligence_system/run_briefing.py evening
+MemoryMax=400M
+TimeoutStartSec=900
+StandardOutput=append:/home/ubuntu/stock_intelligence_system/logs/briefings.log
+StandardError=append:/home/ubuntu/stock_intelligence_system/logs/briefings.log

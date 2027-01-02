@@ -1,0 +1,10 @@
+[Unit]
+Description=4 PM office send schedule (16:00 IST, Mon-Fri)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 10:30:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

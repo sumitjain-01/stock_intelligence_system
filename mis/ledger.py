@@ -71,7 +71,8 @@ def compute(entries, averaged=None):
                 add(e, e["account"], e["type"], e["qty"], e["price"])
             p["qty"] += e["qty"]
             p["cost"] += e["qty"] * (e["price2"] if kind == "OPEN" else e["price"])
-            p["lots"].append({"qty": e["qty"], "price": e["price"], "date": e["date"], "dated": kind == "BUY"})
+            p["lots"].append({"qty": e["qty"], "price": e["price"], "date": e["date"], "dated": kind == "BUY",
+                              "bought": kind == "BUY"})
             continue
 
         qty = p["qty"] if kind == "ROLL" else e["qty"]
@@ -109,11 +110,14 @@ def value(p, stock):
     """Add prices, P&L and target figures to a holding (or a combined master row)."""
     price, prev, target = stock["price"] or 0, stock["prev"] or stock["price"] or 0, stock["target"] or 0
     cost, mv, tv = p["cost"], p["qty"] * price, p["qty"] * target
+    # shares bought on the day of the price gain or lose from their buy price, the rest from the close before
+    new = [l for l in p["lots"] if l.get("bought") and l["date"] == stock["price_at"][:10]]
+    day = p["qty"] * (price - prev) - sum(l["qty"] * (l["price"] - prev) for l in new)
     return {**{k: v for k, v in p.items() if k != "lots"},
             "industry": stock["industry"], "remark": stock["remark"],
             "avg": cost / p["qty"], "actual": sum(l["qty"] * l["price"] for l in p["lots"]) / p["qty"],
             "price": price, "mv": mv, "pnl": mv - cost, "pnl_pct": (mv / cost - 1) * 100 if cost else 0,
-            "day": p["qty"] * (price - prev), "target": target, "tv": tv,
+            "day": day, "target": target, "tv": tv,
             "tpnl": tv - cost, "tpnl_pct": (tv / cost - 1) * 100 if cost else 0}
 
 

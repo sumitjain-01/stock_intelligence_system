@@ -1,4 +1,4 @@
-"""Logins for the MIS desk: one per person, separate from the news dashboard's shared password."""
+"""Logins: one per person, for the whole website (portfolio and news)."""
 
 import hashlib
 import hmac

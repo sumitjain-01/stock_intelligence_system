@@ -1,0 +1,13 @@
+[Unit]
+Description=MTM message to Discord
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/stock_intelligence_system
+ExecStart=/usr/bin/python3 /home/ubuntu/stock_intelligence_system/run_briefing.py mtm
+MemoryMax=250M
+TimeoutStartSec=300
+StandardOutput=append:/home/ubuntu/stock_intelligence_system/logs/briefings.log
+StandardError=append:/home/ubuntu/stock_intelligence_system/logs/briefings.log

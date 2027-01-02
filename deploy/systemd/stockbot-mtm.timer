@@ -1,0 +1,9 @@
+[Unit]
+Description=MTM message schedule (every 30 min 9:30-16:00 IST, Mon-Fri)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 04..10:00,30:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

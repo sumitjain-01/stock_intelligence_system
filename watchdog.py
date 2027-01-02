@@ -112,6 +112,8 @@ def _overdue_briefings() -> list:
     due = []
     if weekday < 5:
         due.append(("global", 8, 30, "Global morning brief"))    # 07:30 + 1h
+        due.append(("evening", 17, 0, "4 PM office send (sheet, spot rates, heatmap)"))
+        due.append(("mtm", 17, 0, "4 PM MTM message"))
         due.append(("india", 19, 0, "India closing brief"))      # 18:00 + 1h
     if weekday < 6:
         due.append(("dividend", 20, 0, "Daily dividend check"))   # 19:00 + 1h

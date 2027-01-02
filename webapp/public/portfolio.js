@@ -1,63 +1,31 @@
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=0)=>Number(v).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const rs=v=>(Math.round(v)<0?'-₹':'₹')+num(Math.abs(v));
+const short=v=>Math.abs(v)>=1e7?cr(v):rs(v);
 const day=d=>new Date(d.slice(0,10)+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 const cls=v=>v<0?'dn':v>0?'up':'', sum=(r,f)=>r.reduce((a,x)=>a+x[f],0);
 const n=(v,d=0)=>`<td class="n">${num(v,d)}</td>`, c=(v,d=0)=>`<td class="n ${cls(v)}">${num(v,d)}</td>`, red=(v,d=0)=>`<td class="n ${v<0?'dn':''}">${num(v,d)}</td>`;
 const tbl=(h,rows,foot='')=>`<table><thead><tr>${h.map(x=>`<th${x[0]==='>'?' class="n"':''}>${x.replace(/^>/,'')}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${h.length}">Nothing here yet.</td></tr>`}</tbody>${foot&&`<tfoot><tr>${foot}</tr></tfoot>`}</table>`;
 const link=s=>`<button class="link" data-h="${esc(s)}">${esc(s)}</button>`;
+// the change log stores details as JSON: show it as words
+const plain=t=>{try{const o=JSON.parse(t),f=v=>v&&typeof v==='object'?Object.entries(v).filter(x=>x[1]!==null&&x[1]!=='').map(([k,x])=>`${k.replace(/_/g,' ')} ${f(x)}`).join(', '):String(v);return f(o);}catch(e){return t;}};
 const E='<td></td>', NAME={OPEN:'Opening balance',BUY:'Buy',SELL:'Exit',ROLL:'Rollover',MOVE:'Move'};
-try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}
 
-const API=(window.DASH_API||'').replace(/\/+$/,'')+'/api/mis/';
-let TOKEN='',S=null,me=null,kind='BUY',curAcc='',curTab='',past=null,pastAvg=null,divs=null,divYear=null,divEv=null;
-try{TOKEN=sessionStorage.getItem('mis_token')||'';}catch(e){}
-const setToken=t=>{TOKEN=t;try{t?sessionStorage.setItem('mis_token',t):sessionStorage.removeItem('mis_token');}catch(e){}};
-let tt;function toast(m,bad){const t=$('#toast');t.textContent=m;t.className='show'+(bad?' bad':'');clearTimeout(tt);tt=setTimeout(()=>t.className='',4000);}
-async function call(path,body){
-  const h=TOKEN?{Authorization:'Bearer '+TOKEN}:{};
-  if(body)h['Content-Type']='application/json';
-  let r;try{r=await fetch(API+path,{method:body?'POST':'GET',headers:h,body:body&&JSON.stringify(body)});}
-  catch(e){throw Error('Cannot reach the server. Check your connection.');}
-  if(r.ok)return path.endsWith('.xlsx')?r.blob():r.json();
-  const j=await r.json().catch(()=>({}));
-  if(r.status===401&&path!=='login')signedOut();
-  throw Error(j.msg||'Something went wrong. Please try again.');
-}
-const can=()=>me&&me.role!=='viewer';
-
-/* sign in */
-function signedOut(){setToken('');S=me=past=pastAvg=divs=divYear=divEv=hist=null;$('#app').hidden=true;$$('dialog[open]').forEach(d=>d.id!=='login'&&d.close());$$('#h-body,#s-body,#s-hits,#e-fields,.tw,.sheet,.stats,.chart,#pf-notes').forEach(x=>x.innerHTML='');pic=null;$('#pic-img').removeAttribute('src');$('#who').textContent='';if(!$('#login').open)$('#login').showModal();}
-$('#login').addEventListener('cancel',e=>e.preventDefault());
-$('#login-form').onsubmit=async e=>{
-  e.preventDefault();$('#li-err').textContent='';
-  try{const r=await call('login',{user:$('#li-user').value,password:$('#li-pw').value});setToken(r.token);$('#li-pw').value='';$('#login').close();start();}
-  catch(x){$('#li-err').textContent=x.message;$('#li-pw').select();}
-};
-$('#out').onclick=()=>call('logout',{}).catch(()=>{}).then(signedOut);
-function askPassword(force){$('#pw-err').textContent='';$('#pw-form').reset();$('#pw-sub').textContent=force?'Choose your own password before you start. At least 10 characters.':'At least 10 characters. You will sign in again afterwards.';$('#pw-cancel').hidden=force;$('#pwd').dataset.force=force?'1':'';$('#pwd').showModal();}
-$('#pw').onclick=()=>me&&askPassword(false);
-$('#pwd').addEventListener('cancel',e=>{if($('#pwd').dataset.force)e.preventDefault();});
-$('#pw-form').onsubmit=async e=>{
-  e.preventDefault();
-  if($('#pw-new').value!==$('#pw-two').value){$('#pw-err').textContent='The two new passwords do not match.';return;}
-  try{const r=await call('password',{old:$('#pw-old').value,new:$('#pw-new').value});$('#pwd').close();signedOut();toast(r.msg);}catch(x){$('#pw-err').textContent=x.message;}
-};
+let S=null,kind='BUY',curAcc='',curTab='',past=null,pastAvg=null,divs=null,divYear=null,divEv=null;
+const NEWS=['overview','watchlist','news','results','heatmaps','costs'];      // old links to the news page
+if(NEWS.includes(location.hash.slice(1)))location.replace('/news'+location.hash);
 async function start(){
-  try{
-    me=await call('me');if(me.must_change)return askPassword(true);
-    $('#who').textContent=me.name;$$('nav [data-role]').forEach(b=>b.hidden=!b.dataset.role.split(' ').includes(me.role));
-    await load();
-    $('#f-acc').innerHTML=$('#f-toacc').innerHTML=S.accounts.map(a=>`<option>${esc(a)}</option>`).join('');
-    $('#f-tag').innerHTML=S.tags.map(a=>`<option>${esc(a)}</option>`).join('');
-    $('#f-date').value=$('#f-date').max=S.today;
-    $('#app').hidden=false;setKind('BUY');
-    const t=location.hash.slice(1),b=$(`nav [data-tab="${CSS.escape(t)}"]`);show(b&&!b.hidden?t:'master');
-    if(S.prices.age>900)refreshPrices(true);
-  }catch(x){if(me)toast(x.message,true);else signedOut();}
+  await load();
+  $('#f-acc').innerHTML=$('#f-toacc').innerHTML=S.accounts.map(a=>`<option>${esc(a)}</option>`).join('');
+  $('#f-tag').innerHTML=S.tags.map(a=>`<option>${esc(a)}</option>`).join('');
+  $('#f-date').value=$('#f-date').max=S.today;
+  $('#app').hidden=false;setKind('BUY');fromHash();
+  if(S.prices.age>900)refreshPrices(true);
 }
-async function load(){S=await call('state');me=S.me;render();}
+function fromHash(){const t=location.hash.slice(1),i=itemOf(t);show(i&&allowed(i)?t:'mtm');}
+window.addEventListener('hashchange',()=>{if(S&&location.hash.slice(1)!==curTab)fromHash();});
+let loadedAt=0;
+async function load(){S=await call('state');loadedAt=Date.now();me=S.me;render();}
 
 /* prices */
 async function refreshPrices(quiet){
@@ -72,9 +40,9 @@ function renderPrices(){
 
 /* sheets */
 // realised P&L continues from the Excel's own figure (base); null = the Excel has none
-function stats(r,base,since){const real=(base||0)+since,note=base==null?`Since ${day(S.start_date)}. The Excel has no figure.`:since?`Excel ${rs(base)}, since then ${rs(since)}`:'As in the Excel';const inv=sum(r,'cost'),mv=sum(r,'mv'),pl=mv-inv,d=sum(r,'day');
-  return [['Invested',rs(inv),0,''],['Market value',rs(mv),0,''],['Unrealised P&L',rs(pl),pl,inv?num(pl/inv*100,2)+'%':''],['Realised P&L',rs(real),real,note],['Change today',rs(d),d,'']]
-    .map(x=>`<div class="stat"><small>${esc(x[0])}</small><b class="${cls(x[2])}">${x[1]}</b><em>${esc(x[3])}</em></div>`).join('');}
+function stats(r,base,since){const real=(base||0)+since,note=base==null?`Since ${day(S.start_date)}. The Excel has no figure.`:since?`Excel ${short(base)}, since then ${rs(since).replace('-','-\u2060')}`:'As in the Excel';const inv=sum(r,'cost'),mv=sum(r,'mv'),pl=mv-inv,d=sum(r,'day');
+  return [['Market value',mv,0,''],['Invested',inv,0,''],['Unrealised P&L',pl,pl,inv?num(pl/inv*100,2)+'%':''],['Realised P&L',real,real,note],['Change today',d,d,'']]
+    .map(x=>`<div class="stat"><small>${esc(x[0])}</small><b class="${cls(x[2])}" title="${rs(x[1])}">${short(x[1])}</b><em>${esc(x[3])}</em></div>`).join('');}
 function renderAcc(){
   curAcc=curAcc||S.accounts[0];
   const r=S.positions.filter(p=>p.account===curAcc).sort((a,b)=>a.scrip.localeCompare(b.scrip)),inv=sum(r,'cost'),pl=sum(r,'pnl');
@@ -138,7 +106,7 @@ function renderComing(){
     if(!P.length||(due&&(e.dps!=null||e.ex_date<=S.start_date||divs.some(x=>x.scrip===e.scrip&&divDay(x)>=e.ex_date))))continue;
     rows.push(`<tr><td>${link(e.scrip)}</td><td>${day(e.ex_date)}</td><td>${day(e.record_date)}</td>${opt(e.dps,2)}<td>${esc(P.map(p=>`${p.account} ${num(p.qty)}`).join(', '))}</td>${e.dps==null?blank:n(e.dps*qty)}<td>${e.dps==null?`Amount not clear, please add it yourself: ${esc(e.subject)}`:'Will be entered on the ex-date'}</td></tr>`);
   }
-  $('#dv-next').innerHTML=rows.length?tbl(['Stock','Ex-date','Record date','>Per share','Held now','>Expected gross (₹)',''],rows):'<p class="tally" style="margin:12px">No dividend announced yet for the stocks you hold.</p>';
+  $('#dv-next').innerHTML=rows.length?tbl(['Stock','Ex-date','Record date','>Per share','Held now','>Expected gross (₹)',''],rows):'<p class="tally">No dividend announced yet for the stocks you hold.</p>';
 }
 async function renderDividends(){
   try{[divs,divEv]=await Promise.all([divs??call('dividends'),call('dividend_events')]);}catch(x){return toast(x.message,true);}
@@ -294,11 +262,11 @@ function draft(){
   if(kind==='MOVE')Object.assign(b,{account2:val('#f-toacc'),type2:val('#f-totype'),tag:val('#f-tag')});
   return b;
 }
-const ready=b=>b.scrip&&b.date&&b.price&&(kind==='ROLL'||b.qty)&&(kind==='BUY'||kind==='SELL'||b.price2);
+const filled=b=>b.scrip&&b.date&&b.price&&(kind==='ROLL'||b.qty)&&(kind==='BUY'||kind==='SELL'||b.price2);
 let seq=0,pt;
 function preview(){
   clearTimeout(pt);const mine=++seq,b=draft(),box=$('#preview');
-  if(!ready(b)){box.textContent='Fill in the form to see how the holding will change.';return;}
+  if(!filled(b)){box.textContent='Fill in the form to see how the holding will change.';return;}
   pt=setTimeout(async()=>{
     let out;try{out=await call('preview',b);}catch(x){if(mine===seq)box.innerHTML=`<p class="msg">${esc(x.message)}</p>`;return;}
     if(mine!==seq)return;
@@ -336,7 +304,7 @@ $('#form').addEventListener('input',e=>{
 });
 $('#form').onsubmit=async e=>{
   e.preventDefault();const b=draft(),btn=$('#save');
-  if(!ready(b))return toast('Please fill in every box first.',true);
+  if(!filled(b))return toast('Please fill in every box first.',true);
   btn.disabled=true;
   try{const r=await call('entry',b);divs=hist=null;['#f-qty','#f-price','#f-price2','#f-charges','#f-scrip','#f-name','#f-target','#f-ind'].forEach(i=>$(i).value='');await load();fields();preview();toast(r.msg);}
   catch(x){toast(x.message,true);}finally{btn.disabled=false;}
@@ -347,7 +315,7 @@ async function renderPeople(){
   try{
     const [u,a]=await Promise.all([call('users'),call('audit')]);
     $('#u-table').innerHTML=tbl(['User','Role','Status',''],u.map(x=>`<tr><td>${esc(x.name)}</td><td><select data-role-of="${esc(x.name)}" aria-label="Role of ${esc(x.name)}" ${x.name===me.name?'disabled':''}>${['viewer','editor','admin'].map(r=>`<option${r===x.role?' selected':''}>${r}</option>`).join('')}</select></td><td>${x.active?(x.must_change?'Must set own password':'Active'):'Blocked'}</td><td>${x.name===me.name?'You':`<button class="btn small" data-block="${esc(x.name)}" data-active="${x.active?'':'1'}">${x.active?'Block':'Unblock'}</button>`}</td></tr>`));
-    $('#audit').innerHTML=tbl(['When','User','Action','Details'],a.map(x=>`<tr><td>${esc(x.at)}</td><td>${esc(x.user)}</td><td>${esc(x.action)}</td><td style="white-space:normal;overflow-wrap:anywhere">${esc(x.detail)}</td></tr>`));
+    $('#audit').innerHTML=tbl(['When','User','Action','Details'],a.map(x=>`<tr><td>${esc(x.at)}</td><td>${esc(x.user)}</td><td>${esc(x.action)}</td><td style="white-space:normal;overflow-wrap:anywhere">${esc(plain(x.detail))}</td></tr>`));
   }catch(x){toast(x.message,true);}
 }
 async function editUser(b){try{toast((await call('user_edit',b)).msg);}catch(x){toast(x.message,true);}renderPeople();}
@@ -440,10 +408,27 @@ let rz,rw=window.innerWidth;window.addEventListener('resize',()=>{if(window.inne
 
 /* page */
 async function saveXlsx(path,name){try{const u=URL.createObjectURL(await call(path)),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),10000);}catch(x){toast(x.message,true);}}
-function render(){renderPrices();renderTrade();renderAcc();renderMaster();renderExits();renderDaily();if(curTab==='averaging')renderAveraging();if(curTab==='dividends')renderDividends();if(curTab==='performance'&&!hist)renderPerf();}
-function show(t){curTab=t;$$('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===t));$$('main section').forEach(s=>s.hidden=s.id!==t);
-  window.history.replaceState(null,'','#'+t);window.scrollTo(0,0);if(t==='exits')renderPast();if(t==='averaging')renderAveraging();if(t==='dividends')renderDividends();if(t==='performance'){hist=null;renderPerf();}if(t==='stock'){reshow();$('#s-q').focus();}if(t==='people')renderPeople();}
-$$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+/* live MTM */
+function renderMtm(){
+  const m=S.mtm;$('#mt-send').hidden=!can()||!S.mtm_send;$('#mt-send').disabled=$('#mt-copy').disabled=!m;
+  $('#mt-stats').innerHTML=m?[...m.parts].reverse().map(p=>`<div class="stat"><small>${p.name==='Total'?'Total MTM':p.name+' MTM'}</small><b class="${cls(Math.round(p.day))}">${rs(p.day)}</b><em>${num(p.value?p.day/p.value*100:0,2)}% of ${short(p.value)}</em></div>`).join(''):'';
+  $('#mt-text').textContent=m?m.text:'No prices yet.';
+  $('#mt-note').textContent=(m&&m.at.slice(0,10)!==S.today?`These are the figures for ${day(m.at)}, the last trading day. `:'')+(can()&&S.mtm_send?'Send fetches the latest prices first, so the figures sent can differ slightly from the ones above.':'');
+}
+$('#mt-send').onclick=async()=>{const b=$('#mt-send');
+  if(!confirm("Send today's MTM to the Discord channel now?"))return;
+  b.disabled=true;b.textContent='Sending…';
+  try{toast((await call('send_mtm',{})).msg);await load();}catch(x){toast(x.message,true);}finally{b.disabled=false;b.textContent='Send to Discord now';}};
+$('#mt-copy').onclick=async()=>{try{await navigator.clipboard.writeText(S.mtm.text);toast('Message copied.');}catch(x){toast('This browser did not allow copying.',true);}};
+function mtmTick(){
+  if(!me||!S||curTab!=='mtm'||document.hidden||S.prices.running||S.prices.age+(Date.now()-loadedAt)/1000<110)return;
+  const t=new Date(Date.now()+330*6e4),m=t.getUTCHours()*60+t.getUTCMinutes();      // India time, whatever the computer is set to
+  if(t.getUTCDay()%6&&m>=555&&m<=945)refreshPrices(true);
+}
+setInterval(mtmTick,15000);document.addEventListener('visibilitychange',mtmTick);
+function render(){renderPrices();renderMtm();renderTrade();renderAcc();renderMaster();renderExits();renderDaily();if(curTab==='averaging')renderAveraging();if(curTab==='dividends')renderDividends();if(curTab==='performance'&&!hist)renderPerf();}
+function show(t){curTab=t;mark(t);$$('main section').forEach(s=>s.hidden=s.id!==t);
+  window.history.replaceState(null,'','#'+t);window.scrollTo(0,0);if(t==='exits')renderPast();if(t==='averaging')renderAveraging();if(t==='dividends')renderDividends();if(t==='performance'){hist=null;renderPerf();}if(t==='stock'){reshow();$('#s-q').focus();}if(t==='people')renderPeople();if(t==='mtm')mtmTick();}
 $('#kinds').onclick=e=>e.target.dataset.k&&setKind(e.target.dataset.k);
 $('#accs').onclick=e=>{if(e.target.dataset.a){curAcc=e.target.dataset.a;renderAcc();}};
 $('#m-q').oninput=renderMasterTable;$('#p-q').oninput=renderPast;$('#v-q').oninput=renderAveraging;$('#dv-q').oninput=renderDividends;
@@ -519,4 +504,4 @@ document.addEventListener('click',async e=>{
     try{const r=await call('delete',{what,id:x.id});divs=hist=null;await load();reshow();toast(r.msg);}catch(y){toast(y.message,true);}
   }
 });
-TOKEN?start():signedOut();
+boot(start);

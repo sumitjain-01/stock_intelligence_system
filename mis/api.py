@@ -283,12 +283,14 @@ def _state(con, me):
     for a in db.rows(con, "SELECT at, user, action, detail FROM audit WHERE action IN "
                           "('edit entry','edit exit','edit average','edit dividend') ORDER BY id"):
         edited[f"{a['action'][5:]}:{json.loads(a['detail'])['id']}"] = {"user": a["user"], "at": a["at"]}
+    from mis import mtm
     averages = []
     ledger.compute(entries, averages)
     times = sorted(stocks[s]["price_at"] for s in names)
     return {"me": me, "today": db.today(), "start_date": db.setting(con, "start_date"),
             "accounts": ledger.ACCOUNTS, "tags": TAGS, "div_types": DIV_TYPES, "stocks": stocks, "entries": entries,
             "positions": held, "exits": exits, "averages": averages, "send_to": send_to, "edited": edited, "master": combined,
+            "mtm": mtm.live(held, stocks), "mtm_send": bool(db.setting(con, "mtm_webhook", "")),
             "excel_realised": float(db.setting(con, "excel_realised", "0")),
             "excel_realised_by": {a: float(v) for a in ledger.ACCOUNTS
                                   if (v := db.setting(con, "excel_realised_" + a, ""))},
@@ -329,6 +331,27 @@ def _send(b, token):
     return 200, {"ok": True, "msg": f"Sent to {sent}."}
 
 
+def _send_mtm(token):
+    """Send today's MTM to its Discord channel now."""
+    from mis import evening, mtm
+    with db.connect() as con:
+        me = users.session_user(con, token)
+        if not me:
+            raise Denied(401, "Please sign in.")
+        if me["must_change"] or me["role"] not in ("admin", "editor"):
+            raise Denied(403, "Your login can view but not send.")
+    nifty = evening.index("^NSEI", waits=(0, 2))
+    if nifty and nifty[1] != db.today():
+        raise ValueError("The market has not traded today, so there is no MTM to send.")
+    try:
+        text = mtm.post(datetime.now(db.IST), waits=(0,), turns=1)
+    except RuntimeError as e:
+        return 502, {"ok": False, "msg": f"Not sent: {e}."}
+    with db.connect(write=True) as con:
+        db.log(con, me["name"], "send MTM", {"message": text})
+    return 200, {"ok": True, "msg": "MTM sent to Discord.", "text": text}
+
+
 def handle(method, path, body, token):
     """path is the part after /api/mis/."""
     try:
@@ -337,6 +360,8 @@ def handle(method, path, body, token):
             return (200, {"ok": True, "token": t}) if t else (401, {"ok": False, "msg": "Wrong user name or password."})
         if (method, path) == ("POST", "send"):
             return _send(body, token)
+        if (method, path) == ("POST", "send_mtm"):
+            return _send_mtm(token)
         if (method, path) == ("POST", "dividend_check"):
             with db.connect() as con:
                 me = users.session_user(con, token)

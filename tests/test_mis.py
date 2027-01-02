@@ -96,6 +96,75 @@ class History(unittest.TestCase):
         self.assertTrue(due("2027-01-02 12:00", "2026-12-31 20:02:00"))
 
 
+class Evening(unittest.TestCase):
+    def test_messages(self):
+        from datetime import datetime
+        from mis import evening, picture
+        self.assertEqual(evening.spot_text(datetime(2026, 12, 30), 62653.2, 25078.65),
+                         "Date                - 30th Dec 2026\n\nSeries              -   Spot Rates\n\nBank Nifty      -  62,653\n\n"
+                         "Nifty                -  25,079\n\nRatio               -    2.50")
+        self.assertEqual([evening.nth(d) for d in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31)],
+                         ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"])
+        self.assertEqual([picture.indian(-1234567.891, 2), picture.indian(100000), picture.indian(999), picture.indian(-0.2)],
+                         ["-12,34,567.89", "1,00,000", "999", "0"])
+
+    def test_mtm(self):
+        from datetime import datetime
+        from mis import mtm
+        now = datetime(2026, 12, 31, 13, 17)
+        self.assertEqual(mtm.text(now, [{"type": "F&O", "day": 2462000, "mv": 47e7}, {"type": "Cash", "day": 7000000, "mv": 166e7},
+                                        {"type": "Cash", "day": 4000, "mv": 1e7}]),
+                         "MTM on 31st Dec 2026 (1:17 PM)\n\nF&O MTM -: 24.62 Lakhs, ↑0.5%\nCASH MTM -: 70.04 Lakhs, ↑0.4%\n_\n"
+                         "Total MTM -: 94.66 Lakhs, ↑0.4%")
+        self.assertEqual([mtm.line("X", *a) for a in ((-2654000, 160e7), (-81300000, 214e7), (0, 0), (-1, 1e7))],
+                         ["X MTM -: (26.54 Lakhs), ↓(0.2%)", "X MTM -: (8.13 Cr), ↓(3.8%)", "X MTM -: 0.00 Lakhs, 0.0%", "X MTM -: 0.00 Lakhs, 0.0%"])
+
+    def test_mtm_loss_format(self):
+        from datetime import datetime
+        from mis import mtm
+        self.assertEqual(mtm.text(datetime(2026, 12, 29, 15, 19), [{"type": "F&O", "day": -5646000, "mv": 46e7},
+                                                                   {"type": "Cash", "day": 1699000, "mv": 168e7}]),
+                         "MTM on 29th Dec 2026 (3:19 PM)\n\nF&O MTM -: (56.46 Lakhs), ↓(1.2%)\nCASH MTM -: 16.99 Lakhs, ↑0.1%\n_\n"
+                         "Total MTM -: (39.47 Lakhs), ↓(0.2%)")
+
+    def test_order_once_a_day_and_holidays(self):
+        from datetime import datetime
+        from app.fetchers import heatmap
+        from mis import evening
+        old, sent, fail, day = db.PATH, [], {"spot"}, [db.today()]
+        db.PATH = os.path.join(tempfile.mkdtemp(), "e.db")
+        with db.connect(write=True) as con:
+            con.execute("INSERT INTO settings VALUES('discord_webhook','https://discord.com/api/webhooks/1/x')")
+        keep = evening._sheet, evening._spot, evening._heatmap, evening.index, evening.datetime, heatmap.INDIA_HOLIDAYS
+
+        def part(name):
+            return lambda url, now: "no" if name in fail else sent.append(name) or ""
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 31, 16, 0, tzinfo=tz)
+        evening._sheet, evening._spot, evening._heatmap = map(part, evening.PARTS)
+        evening.index, evening.datetime = (lambda s: (1, day[0])), Clock
+        try:
+            day[0] = "2026-12-30"                        # Nifty did not trade today
+            evening.run()
+            heatmap.INDIA_HOLIDAYS, day[0] = {"2026-12-31"}, "2026-12-31"
+            evening.run()
+            self.assertEqual(sent, [])
+            heatmap.INDIA_HOLIDAYS = set()
+            with self.assertRaises(RuntimeError):
+                evening.run()
+            self.assertEqual(sent, ["sheet", "heatmap"])
+            fail.clear()
+            evening.run()
+            evening.run()
+            self.assertEqual(sent, ["sheet", "heatmap", "spot"])      # only the missing part, and only once
+        finally:
+            evening._sheet, evening._spot, evening._heatmap, evening.index, evening.datetime, heatmap.INDIA_HOLIDAYS = keep
+            db.PATH = old
+
+
 class Maths(unittest.TestCase):
     def test_average_and_fifo_exit(self):
         pos, ex = ledger.compute([e(1, "BUY", "2026-01-01", 1000, 200), e(2, "BUY", "2026-01-02", 1000, 300),
@@ -176,6 +245,47 @@ class Api(unittest.TestCase):
             self.assertEqual(self.get("nobody", path)[0], 401)
         self.assertEqual(self.buy("nobody")[0], 401)
 
+    def test_one_login_opens_the_news_pages(self):
+        import http.client
+        import json
+        import threading
+        from http.server import ThreadingHTTPServer
+        from webapp import server
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), type("Quiet", (server.Handler,), {"log_message": lambda *a: None}))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def ask(path, who=None, body=None, auth=None):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
+            h = {"Content-Type": "application/json"}
+            if who or auth:
+                h["Authorization"] = auth or "Bearer " + self.t[who]
+            c.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), h)
+            r = c.getresponse()
+            r.read()
+            c.close()
+            return r.status
+        try:
+            for path in server.STATIC:                       # the pages open for anyone, and hold no data
+                self.assertEqual(ask(path), 200)
+            for path in ("/api/summary", "/api/alerts", "/api/watchlist", "/api/costs", "/heatmaps/india_2026-01-01.png"):
+                self.assertEqual(ask(path), 401)
+                self.assertEqual(ask(path, auth="Bearer wrong"), 401)
+                self.assertEqual(ask(path, auth="Basic eDp5"), 401)
+            self.assertEqual(ask("/api/watchlist", "boss"), 200)
+            change = ("/api/watchlist/add", "/api/watchlist/remove", "/api/costs/fixed", "/api/heatmaps/generate")
+            for path in change:
+                self.assertEqual(ask(path, body={}), 401)
+                self.assertEqual(ask(path, "boss", {}), 403)
+            self.assertEqual(ask("/api/heatmaps/generate", "ed", {"region": "none"}), 400)      # let in, nothing started
+            self.post("adm", "user_add", name="new1", role="editor", password=PW)
+            self.t["new1"] = api.handle("POST", "login", {"user": "new1", "password": PW}, "")[1]["token"]
+            self.assertEqual(ask("/api/watchlist", "new1"), 401)       # must choose an own password first
+            self.post("adm", "user_edit", name="boss", active=False)
+            self.assertEqual(ask("/api/watchlist", "boss"), 401)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
     def test_permissions(self):
         self.assertEqual(self.buy("boss")[0], 403)
         for path in ("edit", "delete", "stock", "preview", "user_add", "user_edit"):
@@ -255,6 +365,51 @@ class Api(unittest.TestCase):
         self.assertEqual(edit("adm", buy, price=111)[0], 200)       # a colleague edits it next: added by ed, edited by adm
         s = self.get("boss")[1]
         self.assertEqual((s["entries"][1]["by_user"], s["edited"][f"entry:{buy['id']}"]["user"]), ("ed", "adm"))
+
+    def test_change_today_for_shares_bought_today(self):
+        self.buy(qty=10, price=100)                                       # an older holding
+        self.buy(qty=5, price=108, date=db.today())
+        with db.connect(write=True) as con:
+            con.execute("UPDATE stocks SET price=110, prev=104, price_at=?", (db.today() + " 15:30",))
+        s = self.get("boss")[1]
+        self.assertEqual((s["master"][0]["day"], s["mtm"]["parts"][2]["day"]), (10 * 6 + 5 * 2, 70))
+        with db.connect(write=True) as con:
+            con.execute("UPDATE stocks SET price_at='2099-01-01 15:30'")          # the next day they count like the rest
+        self.assertEqual(self.get("boss")[1]["master"][0]["day"], 90)
+
+    def test_mtm_page_and_send(self):
+        from unittest import mock
+        from mis import evening, prices, send
+        self.assertIsNone(self.get("boss")[1]["mtm"])
+        self.buy()
+        self.buy(scrip="bbb", type="F&O", name="Bbb Ltd")
+        today = db.today()
+        with db.connect(write=True) as con:
+            con.execute("UPDATE stocks SET price=110, prev=100, price_at=? WHERE scrip='AAA'", (today + " 10:00",))
+            con.execute("UPDATE stocks SET price=90, prev=100, price_at='2026-01-01 15:30' WHERE scrip='BBB'")
+        self.assertEqual([(p["name"], p["day"]) for p in self.get("boss")[1]["mtm"]["parts"]],
+                         [("F&O", 0), ("Cash", 100), ("Total", 100)])          # BBB did not trade on the newest day
+        with db.connect(write=True) as con:
+            con.execute("UPDATE stocks SET price_at=? WHERE scrip='BBB'", (today + " 10:00",))
+        hook = "https://discord.com/api/webhooks/2/secret"
+        with mock.patch.object(send.requests, "post") as post, mock.patch.object(prices, "_run"), \
+                mock.patch.object(evening, "index", return_value=(1, today)) as nifty:
+            post.return_value.status_code = 204
+            self.assertEqual([self.post("nobody", "send_mtm")[0], self.post("boss", "send_mtm")[0]], [401, 403])
+            self.assertEqual(self.post("ed", "send_mtm")[0], 502)                # channel not connected
+            post.assert_not_called()
+            with db.connect(write=True) as con:
+                con.execute("INSERT INTO settings VALUES('mtm_webhook',?)", (hook,))
+            self.assertNotIn(hook, str(self.get("adm")))
+            code, out = self.post("ed", "send_mtm")
+            self.assertEqual((code, post.call_args[0][0], post.call_args[1]["json"]["content"]), (200, hook, out["text"]))
+            post.side_effect = send.requests.ConnectionError(hook)
+            code, out = self.post("ed", "send_mtm")
+            self.assertEqual((code, "secret" in str(out)), (502, False))
+            self.assertEqual(post.call_count, 2)                                 # never repeated when unsure
+            nifty.return_value = (1, "2026-01-01")
+            self.assertEqual(self.post("ed", "send_mtm")[0], 400)
+            self.assertEqual(post.call_count, 2)
 
     def test_send_picture(self):
         import base64
